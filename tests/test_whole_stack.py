@@ -66,7 +66,6 @@ class Visitor:
 
     def __init__(self, page, deepgram, server):
         self.page, self.deepgram, self.server = page, deepgram, server
-        self.idle = ""  # what the page says before the first conversation
         self.guides = []  # the server's browser for each conversation
         self.toggle, self.state, self.words, self.steps, self.notice = (
             page.locator(f"#{name}") for name in ("toggle", "state", "words", "steps", "notice")
@@ -95,7 +94,7 @@ class Visitor:
 
     async def is_back_at_the_start(self):
         """Ready for another conversation, with nothing left running."""
-        await expect(self.state).to_have_text(self.idle)
+        await expect(self.state).to_have_text(re.compile("Not started|Conversation ended"))
         await expect(self.toggle).to_be_enabled()
         await until(self.hears_nothing, 1)
         await until(self.place_is_free)
@@ -144,7 +143,6 @@ async def visitor(browser, monkeypatch):
         while not server.started:
             await asyncio.sleep(0.05)
         await visitor.page.goto(f"http://127.0.0.1:{WEB_PORT}/")
-        visitor.idle = await visitor.state.inner_text()
         yield visitor
         await context.close()
         server.should_exit = True
@@ -164,7 +162,12 @@ async def crm(browser):
 async def person(crm):
     """Goes before `visitor` in a test, so that the guide has stopped working when the contact is deleted."""
     tag = "".join(secrets.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(8))
-    person = {"first_name": "Jon", "last_name": f"{tag.title()}Fixture", "email": f"{tag}@example.com", "phone": "+1 415 555 0132"}
+    person = {
+        "first_name": "Jon",
+        "last_name": f"{tag.title()}Fixture",
+        "email": f"{tag}@example.com",
+        "phone": "+1 415 555 0132",
+    }
     yield person
     assert set(await crm.page.evaluate(DELETE_BY_LAST_NAME, person["last_name"])) <= {200}
 
@@ -173,7 +176,7 @@ async def test_talks_while_it_works_and_the_details_are_saved(crm, person, visit
     agent = await visitor.start()
     await agent.calls("get_action_log")  # answered only when the login is over
     await agent.hears("Yes, let's add a contact.")
-    await agent.says("I am opening the contact form.", seconds=12)
+    await agent.says("I am opening the contact form.", seconds=6)
     await agent.calls("open_contact_form")
     await until(visitor.sees_the_guide_work)
     assert await visitor.hears_sound()
@@ -181,6 +184,7 @@ async def test_talks_while_it_works_and_the_details_are_saved(crm, person, visit
 
     assert (await agent.calls("set_fields", **person))["form"] == person
     await agent.says(f"I have Jon {person['last_name']}. Shall I save it?")
+    await until(visitor.hears_nothing)  # an answer given before the question was heard does not count
     await agent.hears("Yes, please.")
     assert (await agent.calls("save_contact"))["verified"]
     await until(visitor.sees_the_guide_work)
@@ -192,6 +196,16 @@ async def test_talks_while_it_works_and_the_details_are_saved(crm, person, visit
         "email": person["email"],
         "phone": person["phone"],
     }
+
+
+async def test_a_phone_gets_the_narrow_crm(person, visitor):
+    await visitor.page.set_viewport_size({"width": 390, "height": 844})
+    agent = await visitor.start()
+    await agent.calls("open_contact_form")
+    assert (await agent.calls("set_fields", **person))["form"] == person
+    await until(visitor.sees_the_guide_work)
+    assert (await agent.calls("open_contact_form"))["form"] == dict.fromkeys(FIELDS, "")  # starts over
+    assert await visitor.page.evaluate("[view.width, view.height, document.documentElement.scrollWidth]") == [390, 560, 390]
 
 
 async def test_question_and_correction_before_save(crm, person, visitor):
@@ -250,7 +264,7 @@ async def test_talking_stops_the_voice_and_the_typing(person, visitor):
     assert entry["action"] == "set_fields" and entry["result"] == {"form": form, "interrupted_before": left}
     assert "interrupted" in report and person["first_name"] in report
     assert agent.answered_after_cancel == []
-    await expect(visitor.steps.locator("> *").nth(1)).to_contain_text(re.compile("(?is)before.*phone"))
+    await expect(visitor.steps.locator("> *").nth(1)).to_contain_text(re.compile("(?is)not typed.*phone"))
 
     assert not (await agent.calls("save_contact"))["saved"]
     assert await visitor.steps.locator("a").count() == 0

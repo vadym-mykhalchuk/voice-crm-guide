@@ -13,7 +13,7 @@ from playwright.async_api import Browser, Page, Route
 from playwright.async_api import Error as PlaywrightError
 
 BASE = "https://demo.us.espocrm.com/"
-WIDTH, HEIGHT = 1280, 720
+WIDE, PHONE = (1280, 720), (390, 560)  # on a phone EspoCRM's own narrow layout stays readable
 # The person hears silence while a step waits, so Playwright's usual 30 seconds are far too long.
 STEP_MS = 10_000
 
@@ -26,6 +26,7 @@ FIELDS = {
     "phone": ".cell[data-name=phoneNumber] input.phone-number",
 }
 NAVBAR = '#navbar a[href="#Contact"]'
+MENU = "#navbar button[data-action=toggleCollapsable]"  # EspoCRM folds the menu on a narrow screen
 EDIT = '#main [data-action="edit"]'
 SAVE = "button[data-action=save]:visible"
 DUPLICATE = ".modal button[data-name=save]"
@@ -74,8 +75,8 @@ class Crm:
         self.record_url: str | None = None
 
     @classmethod
-    async def open(cls, browser: Browser) -> Crm:
-        context = await browser.new_context(viewport={"width": WIDTH, "height": HEIGHT}, locale="en-US")
+    async def open(cls, browser: Browser, size: tuple[int, int] = WIDE) -> Crm:
+        context = await browser.new_context(viewport={"width": size[0], "height": size[1]}, locale="en-US")
         context.set_default_timeout(STEP_MS)
         await context.route(re.compile(r"/api/v1/App/user\??$"), _plain_look)
         await context.route("**/*", _only_the_demo)
@@ -100,6 +101,8 @@ class Crm:
         if not await self.page.locator(NAVBAR).count():  # signed out, or a page that did not load
             await self.login()
         await self._leave_dialog()
+        if self.page.viewport_size == {"width": PHONE[0], "height": PHONE[1]}:
+            await self._point_and_click(MENU)
         await self._point_and_click(NAVBAR)
         await self._leave_form_for('#main a[href="#Contact/create"]')
         await self._point_and_click('#main a[href="#Contact/create"]')
@@ -154,7 +157,7 @@ class Crm:
         if await self.page.locator(DUPLICATE).count():
             if not allow_duplicate:
                 rows = await self.page.locator(".modal table tr").all_inner_texts()
-                return {"saved": False, "possible_duplicates": [" ".join(r.split()) for r in rows[1:6]]}
+                return {"saved": False, "possible_duplicates": [" ".join(r.split())[:120] for r in rows[1:6]]}
             await self._press_save(DUPLICATE, stopped)
             await self._gone(DUPLICATE)
             await self._save_answered()

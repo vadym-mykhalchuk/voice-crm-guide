@@ -24,6 +24,7 @@ def test_page_does_not_contain_the_key(client):
     page = client.get("/")
     assert page.status_code == 200 and "secret-for-the-test" not in page.text
     assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
+    assert client.get("/static/index.html").status_code == 404  # there it would come without these headers
 
 
 @pytest.mark.parametrize("headers", [{}, {"origin": "https://evil.example"}])
@@ -75,6 +76,7 @@ class FakeAgent:
 
     async def __aiter__(self):
         for message in self.messages:
+            await asyncio.sleep(0.001)
             yield json.dumps({"type": message})
         await asyncio.Event().wait()
 
@@ -121,8 +123,9 @@ async def test_settings_wait_for_welcome_and_sound_waits_for_settings_applied(mo
 async def test_a_forgotten_tab_and_a_dead_connection_end_the_conversation(monkeypatch):
     monkeypatch.setattr(main, "QUIET_SECONDS", 0.05)
     monkeypatch.setattr(main, "MIC_SECONDS", 0.05)
-    agent, event = FakeAgent(), asyncio.Event()
-    assert "Nobody spoke" in await main.answer(agent, FakeSession(), event)
+    agent, event = FakeAgent(*["LatencyReport"] * 9999), asyncio.Event()  # Deepgram sends these all the time
+    async with asyncio.timeout(2):
+        assert "Nobody spoke" in await main.answer(agent, FakeSession(), event)
     assert "No sound arrived" in await main.hear(FakeSocket({"bytes": b"sound"}), agent, event, event)
 
 

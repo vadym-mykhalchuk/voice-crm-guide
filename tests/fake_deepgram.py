@@ -53,6 +53,8 @@ class Conversation:
             elif data["type"] == "UpdatePrompt":
                 self.facts.put_nowait(data["prompt"])
                 await self.send("PromptUpdated")
+            elif data["type"] == "InjectAgentMessage":
+                await self.says(data["message"])
 
     async def send(self, kind: str, **fields) -> None:
         await self.socket.send(json.dumps({"type": kind, **fields}))

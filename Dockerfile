@@ -13,4 +13,4 @@ COPY app app
 RUN useradd --create-home guide
 USER guide
 ENTRYPOINT ["tini", "--"]
-CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --ws-max-size 65536"]

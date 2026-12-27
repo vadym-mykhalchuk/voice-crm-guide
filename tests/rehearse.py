@@ -441,13 +441,17 @@ async def one_run(playwright: Playwright, person: Person, scenario: str, voice: 
         "log_reads": call.log_reads,
         "answers": {line: call.answer_to(line) for line in ("account", "recap")} if scenario == "question" else {},
         "seconds": seconds,
-        "turns": [{**turn, "began": turn["began"] - call.started, "ended": turn.get("ended", 0) - call.started} for turn in call.turns],
+        "turns": [
+            {**turn, "began": turn["began"] - call.started, "ended": turn.get("ended", 0) - call.started} for turn in call.turns
+        ],
         "transcript": call.transcript,
         "actions": call.actions,
     }
 
 
-HEADER = f"{'run':>3}  {'scenario':<10}  {'record':<6}  {'refused':>7}  {'interrupted':<20}  {'reply median/worst':>18}  {'time':>5}"
+HEADER = (
+    f"{'run':>3}  {'scenario':<10}  {'record':<6}  {'refused':>7}  {'interrupted':<20}  {'reply median/worst':>18}  {'time':>5}"
+)
 
 
 def row(number: int, run: dict) -> str:
@@ -512,7 +516,9 @@ def summary(runs: list[dict]) -> None:
             print(f"{scenario}: {sum(run['ok'] for run in of)} of {len(of)} saved exactly the expected values")
     replies = [turn["reply"] for run in runs for turn in run["turns"] if turn["reply"] is not None]
     if replies:
-        print(f"reply, from the end of speech to the first sound: median {statistics.median(replies):.2f} s, worst {max(replies):.2f} s")
+        print(
+            f"reply, from the end of speech to the first sound: median {statistics.median(replies):.2f} s, worst {max(replies):.2f} s"
+        )
     minutes = sum(run["seconds"] for run in runs) / 60
     print(f"{minutes:.1f} minutes connected, about ${minutes * DOLLARS_PER_MINUTE:.2f}")
 
@@ -528,7 +534,9 @@ def main() -> int:
     if not os.environ.get("DEEPGRAM_API_KEY"):
         parser.error("DEEPGRAM_API_KEY is not set; put it into .env")
     usual, most = (arguments.runs * m * DOLLARS_PER_MINUTE for m in (USUAL_MINUTES, MOST_SECONDS / 60))
-    print(f"{arguments.runs} conversations with {os.environ.get('THINK_MODEL', 'the default model')}: about ${usual:.2f}, at most ${most:.2f}")
+    print(
+        f"{arguments.runs} conversations with {os.environ.get('THINK_MODEL', 'the default model')}: about ${usual:.2f}, at most ${most:.2f}"
+    )
     logging.getLogger().setLevel(logging.WARNING)
     runs = asyncio.run(rehearse(arguments.runs, (arguments.scenario,) if arguments.scenario else SCENARIOS))
     return 0 if all(run["ok"] for run in runs) else 1

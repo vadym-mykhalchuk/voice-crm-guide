@@ -154,7 +154,6 @@ function receive({data}) {
   else if (message.type === 'text') say(message.role, message.content);
   else if (message.type === 'busy') { live.busy = message.on; settle(); if (!live.busy && !live.playing.size) state('thinking'); }
   else if (message.type === 'action') step(message);
-  else if (message.type === 'error') notice(message.text);
   else if (message.type === 'end') stop(message.text);
 }
 

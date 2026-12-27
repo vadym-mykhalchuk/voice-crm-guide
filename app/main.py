@@ -22,7 +22,7 @@ from playwright.async_api import Page, async_playwright
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import InvalidStatus, WebSocketException
 
-from app.crm import HEIGHT, WIDTH, Crm, CrmError
+from app.crm import BASE, PHONE, WIDE, Crm, CrmError
 from app.voice import URL, Session, settings
 
 load_dotenv()
@@ -32,6 +32,11 @@ log = logging.getLogger("web")
 SESSION_SECONDS = 10 * 60
 QUIET_SECONDS = 2 * 60  # a forgotten tab must not use up the ten minutes
 MIC_SECONDS = 15  # the page sends sound all the time, also when nobody speaks
+CHROMIUM = [
+    "--disable-dev-shm-usage",
+    # The route filter in crm.py does not see redirects and WebSockets; this makes every other host unreachable.
+    f"--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE {urlsplit(BASE).hostname}",
+]
 AT_ONCE = int(os.environ.get("MAX_SESSIONS", "2"))
 SECONDS_PER_DAY = 120 * 60
 STATIC = Path(__file__).parent / "static"
@@ -73,10 +78,9 @@ limits = Limits()
 @app.get("/")
 async def page() -> FileResponse:
     return FileResponse(
-        STATIC / "index.html",
+        STATIC.parent / "index.html",  # not in static, which is served without these headers
         headers={
-            "Content-Security-Policy": "default-src 'self'; script-src 'self' blob:; "
-            "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'",
+            "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'",
             "Permissions-Policy": "microphone=(self)",
             "Cache-Control": "no-cache",
         },
@@ -108,7 +112,7 @@ async def converse(socket: WebSocket) -> str:
     """Run one conversation; returns why it ended, in words for the page."""
 
     async def to_browser(data: str | bytes) -> None:
-        # The browser may leave at any moment; listen() below notices and ends the session.
+        # The browser may leave at any moment; hear() below notices and ends the session.
         with contextlib.suppress(RuntimeError, WebSocketDisconnect):
             await (socket.send_text(data) if isinstance(data, str) else socket.send_bytes(data))
 
@@ -120,10 +124,10 @@ async def converse(socket: WebSocket) -> str:
         async with (
             asyncio.timeout(SESSION_SECONDS) as limit,
             async_playwright() as playwright,
-            await playwright.chromium.launch(args=["--disable-dev-shm-usage"]) as browser,
+            await playwright.chromium.launch(args=CHROMIUM) as browser,
             connect(URL, additional_headers={"Authorization": f"Token {key}"}, max_size=None) as agent,
         ):
-            crm = await Crm.open(browser)
+            crm = await Crm.open(browser, PHONE if socket.query_params.get("view") == "phone" else WIDE)
             ready = asyncio.create_task(crm.login())
             session = Session(crm, ready, agent.send, to_browser)
             listening, seen = asyncio.Event(), asyncio.Event()
@@ -140,7 +144,7 @@ async def converse(socket: WebSocket) -> str:
                     task.cancel()
                 await asyncio.gather(*sides, ready, *session.tasks, return_exceptions=True)
     except InvalidStatus as error:
-        log.error("deepgram refused the connection: HTTP %s", error.response.status_code)
+        log.error("deepgram refused the connection: HTTP %s %s", error.response.status_code, (error.response.body or b"")[:300])
         return "The voice service refused the connection."
     except PlaywrightError as error:
         log.error("chromium failed: %s", str(error).partition("\n")[0])
@@ -172,23 +176,24 @@ async def hear(socket: WebSocket, agent: ClientConnection, listening: asyncio.Ev
 
 async def answer(agent: ClientConnection, session: Session, listening: asyncio.Event) -> str:
     """Deepgram to the session. Its order is fixed: Welcome, our Settings, SettingsApplied, and only then sound."""
-    messages = aiter(agent)
-    while True:
-        try:
-            async with asyncio.timeout(QUIET_SECONDS):
-                message = await anext(messages, None)
-        except TimeoutError:
-            return "Nobody spoke for two minutes, so the conversation ended. You can start a new one."
-        if message is None:
-            return "The voice service ended the conversation."
-        await session.on_message(message)
-        kind = json.loads(message).get("type") if isinstance(message, str) else None
-        if kind == "Welcome":
-            await agent.send(json.dumps(settings()))
-        elif kind == "SettingsApplied":
-            listening.set()
-        elif kind == "Error":
-            return "The voice service reported an error. Please start again."
+    now = asyncio.get_running_loop().time
+    try:
+        async with asyncio.timeout(QUIET_SECONDS) as quiet:
+            async for message in agent:
+                await session.on_message(message)
+                kind = json.loads(message).get("type") if isinstance(message, str) else "sound"
+                if kind != "LatencyReport":  # these keep coming while nobody speaks
+                    quiet.reschedule(now() + QUIET_SECONDS)
+                if kind == "Welcome":
+                    log.info("deepgram request %s", json.loads(message).get("request_id"))
+                    await agent.send(json.dumps(settings()))
+                elif kind == "SettingsApplied":
+                    listening.set()
+                elif kind == "Error":
+                    return "The voice service reported an error. Please start again."
+    except TimeoutError:
+        return "Nobody spoke for two minutes, so the conversation ended. You can start a new one."
+    return "The voice service ended the conversation."
 
 
 async def watch(page: Page, ready: asyncio.Task[None], to_browser: Send, seen: asyncio.Event) -> str:
@@ -226,4 +231,4 @@ async def show_screen(page: Page, to_browser: Send, seen: asyncio.Event) -> None
         task.add_done_callback(running.discard)
 
     cdp.on("Page.screencastFrame", on_frame)
-    await cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 70, "maxWidth": WIDTH, "maxHeight": HEIGHT})
+    await cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 70})

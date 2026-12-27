@@ -6,7 +6,7 @@ import json
 import pytest
 
 from app.crm import FIELDS, CrmError
-from app.voice import TOOLS, VOICE_RATE, Session
+from app.voice import VOICE_RATE, Session, settings
 
 pytestmark = pytest.mark.anyio
 JANE = {"first_name": "Jane", "last_name": "O'Neil", "email": "jane@example.com", "phone": ""}
@@ -42,7 +42,9 @@ class FakeCrm:
                 await self.pause()
         return dict(self.form)
 
-    async def save(self, allow_duplicate):
+    async def save(self, allow_duplicate, stopped):
+        if stopped():
+            raise CrmError("The person started talking, so Save was not pressed.")
         self.saves.append((dict(self.form), allow_duplicate))
         if self.pause:
             await self.pause()
@@ -181,7 +183,9 @@ async def test_a_cancelled_save_is_finished_and_reported(talk):
     talk.crm.pause = cancel
     await talk.request("save_contact")
     await talk.settle()
-    assert talk.sent[-1]["type"] == "UpdatePrompt" and '"saved": true' in talk.sent[-1]["prompt"]
+    fact, news = talk.sent[-2:]
+    assert fact["type"] == "UpdatePrompt" and '"saved": true' in fact["prompt"]
+    assert news["type"] == "InjectAgentMessage" and "was saved" in news["message"]  # without it the person hears nothing
     assert (await talk.tool("get_action_log"))["actions"][-1]["action"] == "save_contact"
 
 
@@ -223,8 +227,11 @@ async def test_failures_reach_the_agent_and_one_answer_is_not_reused(talk):
     assert "error" in await talk.tool("delete_everything")
 
 
-def test_only_save_waits_for_the_end_of_the_turn():
-    assert [t["name"] for t in TOOLS if t.get("defer_until_eot")] == ["save_contact"]
+def test_settings_follow_the_chosen_model_and_every_tool_waits_for_the_end_of_the_turn(monkeypatch):
+    monkeypatch.setenv("THINK_MODEL", "groq/openai/gpt-oss-20b")
+    first, fallback = settings()["agent"]["think"]
+    assert first["provider"] == {"type": "groq", "model": "openai/gpt-oss-20b"}
+    assert first["functions"] == fallback["functions"] and all(tool["defer_until_eot"] for tool in first["functions"])
 
 
 @pytest.mark.parametrize(
@@ -329,7 +336,7 @@ async def test_a_correction_during_save_goes_through_the_saved_record(talk):
     talk.crm.pause = correct
     await talk.request("save_contact")
     await talk.settle()
-    fact, answer = talk.sent[-2:]
+    fact, _, answer = talk.sent[-3:]
     assert fact["type"] == "UpdatePrompt" and '"saved": true' in fact["prompt"]
     assert "not open" in answer["content"]
 
