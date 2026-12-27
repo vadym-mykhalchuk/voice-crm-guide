@@ -1,38 +1,152 @@
-:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#0c1020,#eef1fb);--soft:light-dark(#eef2ff,#151b30);
---mute:light-dark(#4b5470,#a9b2cf);--blue:#1240e0;--link:light-dark(#1240e0,#93aaff);--bad:light-dark(#b3261e,#ffb4ab);--good:light-dark(#0b6b3a,#7ddba5)}
+/* Colour has a meaning here. Blue is the visitor: their button, words and turn. Orange is the guide at work, the same
+   orange that outlines the element in the live view. Green is saved and checked, red is a failure. */
+:root{color-scheme:light dark;
+--page:light-dark(#f3f4f8,#0c0f16);--card:light-dark(#fff,#151924);--line:light-dark(#d8dce6,#2b3142);
+--ink:light-dark(#11141f,#eceff7);--mute:light-dark(#545c71,#a5adc1);--quiet:light-dark(#eceef4,#212736);
+--blue:light-dark(#1240e0,#3f66f5);--blue-ink:light-dark(#1240e0,#9db2ff);--blue-tint:light-dark(#e8edff,#19244a);
+--orange:#f59e0b;--orange-ink:light-dark(#804600,#ffc766);--orange-tint:light-dark(#fff3dc,#33260c);
+--green:light-dark(#0a7040,#1b8a55);--green-ink:light-dark(#0a6338,#84dfad);--green-tint:light-dark(#e3f5ea,#0f2f20);
+--red:light-dark(#b3261e,#c8402f);--red-ink:light-dark(#a8221a,#ffb1a6);--red-tint:light-dark(#fdeae8,#3a1714);
+--bar:52px}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,"Segoe UI",Roboto,sans-serif}
-header{background:var(--blue);color:#fff;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;padding:14px max(3vw,16px)}
-h1{font-size:clamp(20px,2.4vw,28px);line-height:1.1;margin:0;flex:1 1 260px;letter-spacing:-.01em}
-#state{font-weight:600;display:flex;align-items:center;gap:10px}
-#state::before{content:"";width:10px;height:10px;border-radius:50%;background:#fff;opacity:.5}
-[data-state=listening] #state::before{background:#7dffb2;opacity:1}
-[data-state=speaking] #state::before{background:#ffd166;opacity:1}
-[data-state=working] #state::before{background:#ffd166;opacity:1;animation:blink 1s infinite alternate}
-@keyframes blink{to{opacity:.3}}
-button{font:inherit;font-weight:600;min-height:44px;padding:0 22px;border:0;border-radius:8px;background:#fff;color:#1240e0;cursor:pointer}
-button:disabled{opacity:.6;cursor:wait}
-:focus-visible{outline:3px solid #ffb000;outline-offset:2px}
-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,360px);gap:20px;padding:20px max(3vw,16px);max-width:1680px;margin:auto}
-#screen{position:relative;background:var(--soft);border-radius:10px;overflow:hidden;aspect-ratio:16/9;align-self:start}
-canvas{display:block;width:100%;height:100%}
-#intro{position:absolute;inset:0;overflow:auto;padding:clamp(18px,4vw,56px);display:grid;align-content:center;gap:14px;background:var(--soft)}
-#intro h2{font-size:clamp(24px,3.4vw,44px);line-height:1.08;letter-spacing:-.02em;margin:0;max-width:18ch}
-#intro p{margin:0;max-width:62ch}
-#intro ul{margin:0;padding-left:1.2em;max-width:62ch}
-.small{color:var(--mute);font-size:14px}
-aside{display:grid;gap:20px;align-content:start}
-section h2{font-size:16px;margin:0 0 8px}
-ol{list-style:none;margin:0;padding:0;display:grid;gap:8px;max-height:36vh;overflow:auto;overflow-wrap:anywhere}
-#words li{padding:9px 12px;border-radius:10px;background:var(--soft)}
-#words li.user{background:var(--blue);color:#fff;justify-self:end}
-#words li.cut::after{content:" (interrupted)";color:var(--mute);font-size:14px}
-#steps li{display:grid;grid-template-columns:3.2em minmax(0,1fr);font-size:15px}
-#steps time{color:var(--mute);font-variant-numeric:tabular-nums}
-#steps .bad{color:var(--bad)}#steps .good{color:var(--good);font-weight:600}
-a{color:var(--link)}
-.empty{color:var(--mute);font-size:15px;margin:0}
-#notice{grid-column:1/-1;margin:0;padding:12px 16px;border-radius:8px;background:light-dark(#fff3d6,#3a2c08)}
+body{margin:0;min-height:100dvh;display:grid;grid-template-rows:auto 1fr;background:var(--page);color:var(--ink);font:16px/1.5 system-ui,"Segoe UI",Roboto,sans-serif}
+h1,h2,p,dl,dd,ol,ul{margin:0;padding:0}
+ol,ul{list-style:none}
+svg{fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+:focus-visible{outline:3px solid var(--blue-ink);outline-offset:2px}
 [hidden]{display:none!important}
-@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}#screen:has(#intro:not([hidden])){aspect-ratio:auto}#intro{position:static}#screen:has(#intro:not([hidden])) canvas{display:none}}
-@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+
+header{display:flex;align-items:center;gap:10px;min-height:var(--bar);padding:0 24px;background:var(--card);border-bottom:1px solid var(--line)}
+header svg{width:24px;height:24px;flex:none;stroke:#fff;stroke-width:2}
+header rect{fill:var(--blue);stroke:none}
+h1{font-size:16px;font-weight:650}
+#about{margin-left:auto;color:var(--mute);font-size:14px}
+
+button{font:inherit;font-weight:650;min-height:44px;padding:0 20px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);cursor:pointer;white-space:nowrap}
+button:hover{border-color:var(--mute)}
+[data-state=idle] button,[data-state=ended] button,[data-state=starting] button{background:var(--blue);border-color:var(--blue);color:#fff}
+[data-state=idle] button:hover,[data-state=ended] button:hover{background:light-dark(#0d32b5,#3157e0)}
+button:disabled{opacity:.55;cursor:wait}
+
+/* The bar that says whose turn it is */
+#dock{grid-area:dock;display:grid;grid-template:"sign state button" auto "sign hint button" auto/40px minmax(0,1fr) auto;align-content:center;align-items:center;column-gap:14px}
+#sign{grid-area:sign;width:40px;height:40px;padding:9px;border-radius:50%;background:var(--quiet);transition:background-color .2s}
+#sign>*{display:none}
+[data-state=listening] #sign .listening,[data-state=speaking] #sign .speaking,[data-state=working] #sign .working,[data-state=starting] #sign .starting,[data-state=thinking] #sign .thinking,[data-state=ended] #sign .ended{display:inline}
+[data-state=listening] #sign{background:var(--blue);color:#fff}
+[data-state=working] #sign{background:var(--orange);color:#231500}
+[data-state=working] #sign,[data-state=starting] #sign,[data-state=thinking] #sign{animation:breathe 1s infinite alternate ease-in-out}
+@keyframes breathe{to{opacity:.55}}
+#state{grid-area:state;font-size:18px;line-height:1.3;font-weight:650}
+#hint,#notice{grid-area:hint;font-size:14px;line-height:1.4}
+#hint{color:var(--mute)}
+#dock:has(#notice:not([hidden])) #hint{display:none}
+#toggle{grid-area:button}
+
+/* Before the first conversation */
+main{display:grid}
+main:has(#intro:not([hidden])){align-self:center;justify-content:center;gap:28px clamp(32px,6vw,88px);padding:40px 24px;grid-template:"intro examples" auto "dock examples" auto "terms examples" 1fr/minmax(0,600px) minmax(0,440px)}
+main:has(#intro:not([hidden])) :is(#view,#contact,aside),main:has(#intro[hidden]) :is(#terms,#examples),body:has(#intro:not([hidden])) #about{display:none}
+#intro{grid-area:intro}
+#intro h2{font-size:clamp(38px,4.4vw,60px);line-height:1.04;letter-spacing:-.025em;font-weight:700;text-wrap:balance}
+#intro p{margin-top:18px;font-size:19px;line-height:1.5;max-width:34em;color:var(--mute)}
+#intro:not([hidden])~#dock{grid-template:"button state" auto "button hint" auto "notice notice" auto/auto minmax(0,1fr);column-gap:18px}
+#intro:not([hidden])~#dock #sign{display:none}
+#intro:not([hidden])~#dock #toggle{min-height:56px;padding:0 30px;font-size:18px}
+#intro:not([hidden])~#dock #notice{grid-area:notice;margin-top:14px;padding:12px 16px;border-radius:8px;font-size:15px;background:var(--orange-tint)}
+#opening{grid-area:notice;margin-top:14px;padding:12px 16px 12px 46px;position:relative;border-radius:8px;font-size:15px;background:var(--card);border:1px solid var(--line)}
+#opening::before{content:"";position:absolute;left:16px;top:14px;width:18px;height:18px;border:3px solid var(--line);border-top-color:var(--orange);border-radius:50%;animation:turn 1s linear infinite}
+@keyframes turn{to{transform:rotate(1turn)}}
+:is([data-state=idle],[data-state=starting]) #opening,#intro[hidden]~#dock #opening,#notice:not([hidden])+#opening{display:none}
+[data-state=idle] #state{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+[data-state=idle] #hint{grid-row:1/3;grid-column:2}
+#terms{grid-area:terms;display:grid;gap:4px;align-content:start;font-size:14px;color:var(--mute)}
+#examples{grid-area:examples;padding:22px 28px 26px;background:var(--card);border:1px solid var(--line);border-radius:12px}
+#examples h2{font-size:16px;font-weight:650}
+#examples dt{margin-top:16px;padding-top:16px;border-top:1px solid var(--line);color:var(--blue-ink);font-size:17px;font-weight:600}
+#examples dd{margin-top:2px;font-size:15px;color:var(--mute)}
+
+/* The conversation: the view takes all the height it can get, the side column takes the rest of the width */
+main:has(#intro[hidden]){height:calc(100dvh - var(--bar));min-height:520px;padding:16px 24px;column-gap:16px;grid-template:"view side" auto "dock side" auto "contact side" minmax(min-content,1fr)/minmax(0,calc((100dvh - 252px)*16/9)) minmax(340px,1fr)}
+#view{grid-area:view;display:block;cursor:not-allowed;width:100%;aspect-ratio:16/9;background:var(--quiet);border:1px solid var(--line);border-bottom:0;border-radius:12px 12px 0 0}
+[data-state=ended] #view{opacity:.6}
+#intro[hidden]~#dock{min-height:68px;padding:10px 14px 10px 16px;background:var(--card);border:1px solid var(--line);border-radius:0 0 12px 12px;transition:background-color .2s}
+[data-state=listening] #intro[hidden]~#dock{background:var(--blue-tint)}
+[data-state=working] #intro[hidden]~#dock{background:var(--orange-tint)}
+#intro[hidden]~#dock:has(#notice:not([hidden])){background:var(--orange-tint)}
+#dock:has(#notice:not([hidden])) #sign{background:var(--orange);color:#231500}
+#dock:has(#notice:not([hidden])) #sign>*{display:none!important}
+#dock:has(#notice:not([hidden])) #sign>.alert{display:inline!important}
+
+/* The result */
+#contact{grid-area:contact;margin-top:12px;padding:12px 16px;display:grid;grid-template-columns:40px minmax(0,1fr) auto;align-items:center;gap:12px 14px;background:var(--card);border:1px solid var(--line);border-radius:12px}
+#contact svg{width:40px;height:40px;padding:9px;border-radius:50%;background:var(--quiet);color:var(--mute)}
+#contact path{display:none}
+#contact:not([data-mood]) .draft,[data-mood=""] .draft,[data-mood=good] .good,[data-mood=hold] .hold,[data-mood=bad] .bad{display:inline!important}
+#verdict h2{font-size:18px;line-height:1.3;font-weight:650}
+#verdict p{font-size:14px;line-height:1.4;color:var(--mute);white-space:pre-line}
+#verdict a{display:inline-block;font-size:14px;font-weight:600}
+#contact dl{min-width:270px;padding-left:20px;border-left:1px solid var(--line);font-size:15px;line-height:1.4}
+#contact dl div{display:grid;grid-template-columns:3.6em minmax(0,1fr)}
+#contact dt{color:var(--mute)}
+#contact dd{font-weight:600;overflow-wrap:anywhere}
+#contact dd:empty::before{content:"–";color:var(--mute)}
+#contact dd span{border-radius:4px;animation:changed 1.6s ease-out}
+@keyframes changed{from{background:var(--orange);color:#231500}40%{background:var(--orange);color:#231500}}
+#contact[data-mood=good]{background:var(--green-tint);border-color:var(--green)}
+#contact[data-mood=good] dl{border-color:var(--green)}
+#contact[data-mood=good] :is(p,dt){color:var(--ink)}
+#contact[data-mood=good] svg{background:var(--green);color:#fff}
+#contact[data-mood=good] h2{color:var(--green-ink)}
+#contact[data-mood=hold] svg{background:var(--orange);color:#231500}
+#contact[data-mood=hold] h2{color:var(--orange-ink)}
+#contact[data-mood=bad] svg{background:var(--red);color:#fff}
+#contact[data-mood=bad] h2{color:var(--red-ink)}
+a{color:var(--blue-ink);text-underline-offset:3px}
+
+/* What was said and what was done */
+aside{grid-area:side;contain:size;display:grid;grid-template-rows:minmax(0,3fr) minmax(0,2fr);background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+aside section{display:flex;flex-direction:column}
+aside section+section{border-top:1px solid var(--line)}
+aside h2{padding:11px 18px;font-size:15px;font-weight:650;border-bottom:1px solid var(--line)}
+.empty{padding:14px 18px;color:var(--mute);font-size:14px}
+aside ol{flex:1;overflow:auto;overscroll-behavior:contain;padding:14px 18px;overflow-wrap:anywhere}
+aside ol:focus-visible{outline-offset:-3px}
+#words{display:flex;flex-direction:column;gap:10px;font-size:15px;line-height:1.45}
+#words li{max-width:88%;padding:8px 12px;border-radius:12px 12px 12px 3px;background:var(--quiet)}
+#words li:first-child{margin-top:auto}
+#words .user{align-self:flex-end;border-radius:12px 12px 3px 12px;background:var(--blue);color:#fff}
+#words .cut::after{content:"You interrupted here";display:block;margin-top:2px;font-size:13px;color:var(--mute)}
+#steps li{display:grid;grid-template-columns:2.6em minmax(0,1fr);padding-bottom:12px;font-size:14px;line-height:1.45}
+#steps time{color:var(--mute);font-variant-numeric:tabular-nums}
+#steps b{font-weight:600}
+#steps p{color:var(--mute);white-space:pre-line}
+#steps .good b{color:var(--green-ink)}#steps .hold b{color:var(--orange-ink)}#steps .bad b{color:var(--red-ink)}
+
+@media(max-width:999px){
+main:has(#intro:not([hidden])){grid-template:"intro" "dock" "terms" "examples"/minmax(0,600px)}
+main:has(#intro[hidden]){height:auto;min-height:calc(100dvh - var(--bar));grid-template:"view" auto "dock" auto "contact" auto "side" minmax(320px,1fr)/minmax(0,1fr)}
+aside{margin-top:12px;grid-template:minmax(0,1fr)/3fr 2fr}
+aside section+section{border-top:0;border-left:1px solid var(--line)}
+}
+/* On a phone the bar with the turn and the End button stays at the bottom, next to the thumb */
+@media(max-width:599px){
+header{padding:0 16px}
+#about{display:none}
+main:has(#intro:not([hidden])){align-self:start;padding:28px 20px;gap:24px}
+#intro p{font-size:17px;margin-top:14px}
+#intro:not([hidden])~#dock{grid-template:"button" auto "state" auto "hint" auto "notice" auto/minmax(0,1fr);row-gap:4px}
+#intro:not([hidden])~#dock :is(#state,#hint){text-align:center}
+[data-state=idle] #hint{grid-area:hint}
+#examples{padding:18px 20px 22px}
+main:has(#intro[hidden]){padding:0 0 84px;align-content:start;grid-template:"view" auto "contact" auto "side" auto/minmax(0,1fr)}
+#view{border-width:0 0 1px;border-radius:0}
+#intro[hidden]~#dock{position:fixed;inset:auto 0 0;z-index:1;border-width:1px 0 0;border-radius:0;padding-bottom:max(10px,env(safe-area-inset-bottom))}
+#contact,aside{margin:12px 12px 0}
+#contact{grid-template-columns:40px minmax(0,1fr)}
+#contact dl{grid-column:1/-1;padding:12px 0 0;border-left:0;border-top:1px solid var(--line)}
+aside{contain:none;grid-template:auto auto/minmax(0,1fr)}
+aside section+section{border-left:0;border-top:1px solid var(--line)}
+#words{max-height:42dvh}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

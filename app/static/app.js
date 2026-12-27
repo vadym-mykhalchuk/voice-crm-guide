@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const VOICE_RATE = 24000;
-const FIELD = {first_name: 'first name', last_name: 'last name', email: 'email', phone: 'phone'};
+const FIELD = {first_name: 'First name', last_name: 'Last name', email: 'Email', phone: 'Phone'};
 let live = null; // the running conversation: {ws, ctx, mic, playing, nextAt}
 
 // Averages the microphone signal down to 16 kHz and packs it as 16-bit samples, 40 ms at a time.
@@ -19,50 +19,96 @@ const WORKLET = `registerProcessor('mic', class extends AudioWorkletProcessor {
   }
 });`;
 
-const STATES = {idle: 'Not started', starting: 'Starting', listening: 'Listening', speaking: 'Speaking', working: 'Working in the CRM'};
-function state(name) { if (document.body.dataset.state !== name) { document.body.dataset.state = name; $('state').textContent = STATES[name]; } }
+const STATES = {
+  idle: ['Not started', 'Your browser will ask for the microphone.'],
+  starting: ['Starting', 'Allow the microphone if your browser asks. The guide will say hello first.'],
+  listening: ['Your turn', 'The guide is listening. Just speak.'],
+  thinking: ['One moment', 'The guide is thinking. You can keep talking.'],
+  speaking: ['The guide is speaking', 'You can interrupt at any time.'],
+  working: ['Working in the CRM', 'The orange outline shows where the guide clicks.'],
+  ended: ['Conversation ended', 'The results stay here until you start again.'],
+};
+function state(name) {
+  if (name === 'idle' && $('intro').hidden) name = 'ended';
+  if (document.body.dataset.state === name) return;
+  if (name === 'starting') { // the old picture is not live any more, so the introduction stays until a new one comes
+    $('intro').hidden = false;
+    $('record').hidden = true;
+    contact('', 'No contact yet', 'What the CRM form shows will appear here.', {});
+  }
+  document.body.dataset.state = name;
+  [$('state').textContent, $('hint').textContent] = STATES[name];
+}
 function notice(text) { $('notice').textContent = text || ''; $('notice').hidden = !text; }
+
+// Changes a list and keeps its end in view, unless the reader has scrolled back.
+function follow(list, change) {
+  const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
+  change();
+  if (atEnd) list.scrollTop = list.scrollHeight;
+}
 
 function row(list, node) {
   list.previousElementSibling.hidden = true;
-  const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
-  list.append(node);
-  if (atEnd) list.scrollTop = list.scrollHeight;
-  return node;
+  follow(list, () => list.append(node));
 }
 
 function say(role, text) {
   const last = $('words').lastElementChild;
-  if (last && last.className === role) last.textContent += ' ' + text;
+  if (last && last.className === role) follow($('words'), () => { last.textContent += ' ' + text; });
   else { const li = document.createElement('li'); li.className = role; li.textContent = text; row($('words'), li); }
-  $('words').scrollTop = $('words').scrollHeight;
+  if (role === 'user' && document.body.dataset.state === 'listening') state('thinking');
 }
 
+// What happened, as [mood, title, detail]. Values come from what the page showed afterwards, not from what was asked for.
 function describe({action, arguments: given = {}, result}) {
-  const values = Object.entries(given).filter(([k]) => FIELD[k]).map(([k, v]) => v ? `${FIELD[k]} “${v}”` : `cleared ${FIELD[k]}`).join(', ');
-  if (action === 'save_contact' && result.form) return ['bad', 'Save refused by the server: you have not confirmed these exact values yet'];
-  if (result.error) return ['bad', result.error];
-  if (result.possible_duplicates) return ['bad', 'Not saved yet: EspoCRM found a possible duplicate, ' + result.possible_duplicates.join('; ')];
-  if (result.problems) return ['bad', 'Not saved: ' + result.problems.join('; ')];
-  if (action === 'save_contact') return result.verified
-    ? ['good', `Saved, reopened and matched: ${Object.values(result.stored).filter(Boolean).join(', ')}`]
-    : ['bad', 'Saved, but these differ: ' + Object.entries(result.mismatches).map(([k, m]) => `${k.replace('_', ' ')} is “${m.stored}”, expected “${m.wanted}”`).join('; ')];
-  if (action === 'set_fields') return ['', `Typed ${values}` + (result.interrupted_before ? `. Stopped before ${result.interrupted_before.map(k => FIELD[k]).join(', ')}` : '')];
-  return ['', {open_contact_form: 'Opened a new contact form', edit_saved_contact: 'Opened the saved contact for editing', read_form: 'Read the form'}[action] || action];
+  if (action === 'save_contact') {
+    if (result.verified) return ['good', 'Saved and checked', Object.values(result.stored).filter(Boolean).join('\n')];
+    if (result.saved && result.error) return ['hold', 'Saved, but I could not check the record', 'Please open the record and look.'];
+    if (result.saved) return ['bad', 'Saved, but not as expected', Object.values(result.mismatches).map(m => `Expected “${m.wanted}”, the record shows “${m.stored}”`).join('\n')];
+    if (result.possible_duplicates) return ['hold', 'Not saved: possible duplicate', 'Already in the CRM: ' + result.possible_duplicates.join('\n')];
+    if (result.problems) return ['bad', 'Not saved', result.problems.join('\n')];
+    if (result.form) return ['hold', 'Not saved: waiting for your yes', 'Only values that you heard and confirmed are saved.'];
+    return ['bad', 'The save was not confirmed', result.error];
+  }
+  if (result.error) return ['bad', 'That did not work', result.error];
+  if (action === 'set_fields') {
+    const missed = result.interrupted_before || [], done = Object.keys(given).filter(k => FIELD[k] && !missed.includes(k));
+    return ['', done.length ? 'Filled in the form' : 'Nothing was typed', [...done.map(k => `${FIELD[k]}: ${result.form[k] || 'empty'}`),
+      ...(missed.length ? ['Not typed, because you started talking: ' + missed.map(k => FIELD[k].toLowerCase()).join(', ')] : [])].join('\n')];
+  }
+  return ['', {open_contact_form: 'Opened a new contact form', edit_saved_contact: 'Opened the saved contact for editing', read_form: 'Read the form'}[action] || action, ''];
+}
+
+function contact(mood, title, detail, values) { // without values the last known ones stay
+  $('contact').dataset.mood = mood;
+  [$('verdict').querySelector('h2').textContent, $('verdict').querySelector('p').textContent] = [title, detail];
+  for (const key of ['full_name', 'email', 'phone']) {
+    if (!values || $(key).textContent === (values[key] || '')) continue;
+    const value = document.createElement('span'); value.textContent = values[key] || '';
+    $(key).replaceChildren(...(values[key] ? [value] : []));
+  }
 }
 
 function step(entry) {
-  const li = document.createElement('li'), time = document.createElement('time'), text = document.createElement('span');
-  const [mood, words] = describe(entry);
+  const {action, result} = entry, [mood, title, detail] = describe(entry), url = result.saved && result.url;
+  const li = document.createElement('li'), time = document.createElement('time'), text = document.createElement('div');
+  const head = document.createElement('b'), more = document.createElement('p');
   time.textContent = `${Math.floor(entry.at_second / 60)}:${String(entry.at_second % 60).padStart(2, '0')}`;
-  text.className = mood; text.textContent = words;
-  if (entry.result.saved && entry.result.url?.startsWith('https://demo.us.espocrm.com/')) {
-    const a = document.createElement('a');
-    a.href = entry.result.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Open the record yourself';
-    text.append(document.createElement('br'), a);
+  li.className = mood; head.textContent = title; more.textContent = detail;
+  text.append(head, more); li.append(time, text);
+
+  if (action === 'open_contact_form') $('record').hidden = true;
+  if (url && url.startsWith('https://demo.us.espocrm.com/')) {
+    $('record').href = url; $('record').hidden = false;
+    const link = $('record').cloneNode(true); link.removeAttribute('id'); text.append(link);
   }
-  li.append(time, text);
   row($('steps'), li);
+  if (result.error && !$('intro').hidden) notice(result.error); // the list is not on the screen yet
+
+  const form = result.form && {...result.form, full_name: `${result.form.first_name} ${result.form.last_name}`.trim()};
+  if (action === 'save_contact') contact(mood, title, result.verified ? 'The guide opened the record again and every value matches.' : detail, result.stored?.full_name ? result.stored : form);
+  else if (form) contact('', $('record').hidden ? 'Not saved yet' : 'Change not saved yet', 'This is what the CRM form shows now.', form);
 }
 
 function play(pcm) {
@@ -154,4 +200,5 @@ function stop(text) {
   notice(text);
 }
 
+$('view').onclick = () => { if (live) $('hint').textContent = 'The view is only for watching. Say what you want and the guide clicks.'; };
 $('toggle').onclick = () => live ? stop('') : start();
