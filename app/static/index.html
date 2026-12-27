@@ -10,28 +10,61 @@
 </head>
 <body data-state="idle">
 <header>
+  <svg viewBox="0 0 16 16" aria-hidden="true"><rect width="16" height="16" rx="4"/><path d="M4 6v4M8 3v10M12 6v4"/></svg>
   <h1>Voice guide for EspoCRM</h1>
-  <span id="state" role="status">Not started</span>
-  <button id="toggle" type="button">Start talking</button>
+  <p id="about">Live view of demo.us.espocrm.com. You talk, the guide clicks.</p>
 </header>
 <main>
-  <p id="notice" role="alert" hidden></p>
-  <div id="screen">
-    <canvas id="view" width="1280" height="720" role="img" aria-label="Live view of the browser that the guide controls"></canvas>
-    <div id="intro">
-      <h2>Create a contact by talking</h2>
-      <p>The guide opens the public EspoCRM demo in a real browser, fills in the form while you talk, and checks the saved record. You see every step here.</p>
-      <ul>
-        <li>Say “Let’s add a contact” and give a name, an email and a phone number.</li>
-        <li>Interrupt at any time: change the name before it saves, or ask what a field is for.</li>
-        <li>Ask “What did you do so far?” at any point.</li>
-      </ul>
-      <p class="small">Works best with headphones. Your voice is processed by Deepgram and is not stored by this site. The EspoCRM demo is public, so please use made-up details. A conversation lasts up to ten minutes.</p>
-    </div>
+  <div id="intro">
+    <h2>Create a contact by talking</h2>
+    <p>The guide opens the public EspoCRM demo in a real browser and fills in the form while you talk. You watch every step and can interrupt at any time.</p>
   </div>
+  <canvas id="view" width="1280" height="720" role="img" aria-label="Live view of the browser that the guide controls"></canvas>
+  <div id="dock">
+    <svg id="sign" viewBox="0 0 24 24" aria-hidden="true">
+      <g class="listening"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></g>
+      <path class="speaking" d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/>
+      <path class="working" d="M6 4l12.5 7.5-5.6 1.4L10 18.5z"/>
+      <path class="starting thinking" d="M6 12h.01M12 12h.01M18 12h.01"/>
+      <rect class="ended" x="7" y="7" width="10" height="10" rx="1.5"/>
+      <path class="alert" d="M12 5v8M12 18h.01"/>
+    </svg>
+    <p id="state" role="status">Not started</p>
+    <p id="hint">Your browser will ask for the microphone.</p>
+    <p id="notice" role="alert" hidden></p>
+    <p id="opening">Opening EspoCRM in the browser. The live view will appear here in a few seconds.</p>
+    <button id="toggle" type="button">Start talking</button>
+  </div>
+  <ul id="terms">
+    <li>Your voice is processed by Deepgram and is not stored by this site.</li>
+    <li>The EspoCRM demo is public, so please use made-up details.</li>
+    <li>Works best with headphones. A conversation lasts up to ten minutes.</li>
+  </ul>
+  <section id="examples" aria-labelledby="h-examples">
+    <h2 id="h-examples">What you can say</h2>
+    <dl>
+      <dt>“Let’s add a contact.”</dt>
+      <dd>The guide opens the form and asks for a name, an email and a phone number.</dd>
+      <dt>“Wait, it’s John with an H.”</dt>
+      <dd>It stops, corrects that one field and asks again before saving.</dd>
+      <dt>“What does Assigned User mean?”</dt>
+      <dd>It answers and goes back to where you were.</dd>
+      <dt>“What did you do so far?”</dt>
+      <dd>It tells you every step, including mistakes.</dd>
+    </dl>
+  </section>
+  <section id="contact" aria-label="The contact">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path class="good" d="M5 12.5l4.5 4.5L19 7.5"/><path class="hold" d="M9 7v10M15 7v10"/><path class="bad" d="M12 5v8M12 18h.01"/><path class="draft" d="M5 19l1-4L16 5l3 3L9 18z"/></svg>
+    <div id="verdict"><div role="status"><h2>No contact yet</h2><p>What the CRM form shows will appear here.</p></div><a id="record" target="_blank" rel="noopener" hidden>Open the record</a></div>
+    <dl>
+      <div><dt>Name</dt><dd id="full_name"></dd></div>
+      <div><dt>Email</dt><dd id="email"></dd></div>
+      <div><dt>Phone</dt><dd id="phone"></dd></div>
+    </dl>
+  </section>
   <aside>
-    <section aria-labelledby="h-words"><h2 id="h-words">Conversation</h2><p class="empty">What you both say will appear here.</p><ol id="words" tabindex="0"></ol></section>
-    <section aria-labelledby="h-steps"><h2 id="h-steps">What was done in the CRM</h2><p class="empty">Every action and its checked result.</p><ol id="steps" tabindex="0"></ol></section>
+    <section aria-labelledby="h-words"><h2 id="h-words">Conversation</h2><p class="empty">What you both say will appear here.</p><ol id="words" tabindex="0" aria-labelledby="h-words"></ol></section>
+    <section aria-labelledby="h-steps"><h2 id="h-steps">What was done in the CRM</h2><p class="empty">Every action and its checked result.</p><ol id="steps" tabindex="0" aria-labelledby="h-steps"></ol></section>
   </aside>
 </main>
 </body>
