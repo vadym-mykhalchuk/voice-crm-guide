@@ -17,7 +17,7 @@ your browser ── microphone, voice, live screen ── WebSocket ── serve
 | `app/crm.py` | Drives the contact form and reports what the page shows after each step |
 | `app/voice.py` | The agent's instructions and tools, interruptions, the rule for when Save is allowed |
 | `app/main.py` | The page, the WebSocket, the live screen, limits |
-| `app/static/index.html` | Microphone, playback, live view, transcript, action log |
+| `app/static/` | The page: microphone, playback, live view, transcript, action log |
 
 Three rules are enforced by the server and not left to the model:
 

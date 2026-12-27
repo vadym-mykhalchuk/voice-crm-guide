@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 from dotenv import load_dotenv
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from playwright.async_api import Page, async_playwright
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
@@ -30,9 +31,10 @@ log = logging.getLogger("web")
 SESSION_SECONDS = 10 * 60
 AT_ONCE = int(os.environ.get("MAX_SESSIONS", "2"))
 SECONDS_PER_DAY = 120 * 60
-PAGE = Path(__file__).parent / "static" / "index.html"
+STATIC = Path(__file__).parent / "static"
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app.mount("/static", StaticFiles(directory=STATIC))
 
 
 class Limits:
@@ -67,9 +69,9 @@ limits = Limits()
 @app.get("/")
 async def page() -> FileResponse:
     return FileResponse(
-        PAGE,
+        STATIC / "index.html",
         headers={
-            "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline' blob:; style-src 'unsafe-inline'; "
+            "Content-Security-Policy": "default-src 'self'; script-src 'self' blob:; "
             "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'",
             "Permissions-Policy": "microphone=(self)",
             "Cache-Control": "no-cache",
