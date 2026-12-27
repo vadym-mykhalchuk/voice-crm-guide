@@ -39,7 +39,8 @@ td:nth-child(2){font-weight:600}
 <h1>Voice guide for EspoCRM</h1>
 <p class="byline">Technical notes by Vadym Mykhalchuk, December 2026<br>
 Demo: <a href="https://voice-crm-guide-production.up.railway.app">voice-crm-guide-production.up.railway.app</a><br>
-Code: <a href="https://github.com/vadym-mykhalchuk/voice-crm-guide">github.com/vadym-mykhalchuk/voice-crm-guide</a></p>
+Code: <a href="https://github.com/vadym-mykhalchuk/voice-crm-guide">github.com/vadym-mykhalchuk/voice-crm-guide</a><br>
+Stack: Python, FastAPI, Playwright, Deepgram Voice Agent with Gemini 3.5 Flash, plain JavaScript, Docker, Railway</p>
 <p class="lead">You talk, and an agent creates a contact in the public EspoCRM demo while you watch. It works in a real browser and explains
 each step. You can interrupt it at any time. It reports “saved” only after the server has loaded the record again and compared it with the form.</p>
 
@@ -73,9 +74,10 @@ each step. You can interrupt it at any time. It reports “saved” only after t
 </svg>
 <p>Each conversation has one WebSocket to your browser, one to Deepgram, and its own Chromium. The language model can act only through six tools:
 open the form, set fields, read the form, save, edit the saved contact, and read the action log. Tools run one at a time in a separate
-task, so the agent can keep talking while the browser works. A tool that touches the form returns what the page shows after the step,
-not what the model asked for. The screen travels as JPEG frames. The next one leaves when
-your page has drawn the last, so a slow connection gets fewer frames and the voice is not delayed. A phone gets the CRM’s own narrow layout.</p>
+task, so the agent can keep talking while the browser works. The agent does not look at
+pixels: Playwright finds the fields and buttons in the page’s HTML, fills and clicks them, and reads the values back. The model gets what
+the form shows, not what it asked for. The screen travels as JPEG frames. A slow connection gets fewer
+frames, and the voice is not delayed.</p>
 
 <h2>Decisions and reasons</h2>
 <div class="decision"><div><h3>A real browser on the server</h3><code>app/crm.py</code></div>
