@@ -1,11 +1,11 @@
 """Rehearses the three reviewer checks with a recorded voice and prints what really happened.
 
-    python tests/rehearse.py --runs 10 [--model provider/model] [--scenario normal|correction|question]
+    python tests/rehearse.py --runs 10 [--model provider/model | --url https://...] [--scenario normal|correction|question]
 
-Starts the app, talks to its /ws the way the page does, and looks the saved contact up in EspoCRM itself instead of
-trusting the agent. Without --scenario the runs take turns: normal, correction, question. Uses paid Deepgram minutes,
-needs DEEPGRAM_API_KEY, and needs Windows because the recorded voice comes from it. Recordings and results are kept in
-tests/.rehearsal. Every contact that a run creates is deleted again.
+Starts the app, or uses the one at --url, talks to its /ws the way the page does, and looks the saved contact up in
+EspoCRM itself instead of trusting the agent. Without --scenario the runs take turns: normal, correction, question. Uses
+paid Deepgram minutes, needs DEEPGRAM_API_KEY unless --url is given, and needs Windows because the recorded voice comes
+from it. Recordings and results are kept in tests/.rehearsal. Every contact that a run creates is deleted again.
 """
 
 from __future__ import annotations
@@ -303,11 +303,10 @@ class Call:
         return " ".join(t["text"] for t in self.transcript if t["role"] == "assistant" and spoken[index] < t["at"] < until)
 
 
-async def converse(call: Call, voice: dict[str, bytes]) -> None:
+async def converse(call: Call, voice: dict[str, bytes], site: str) -> None:
     """Hold the conversation: a piece of speech or silence every 80 ms, like a microphone."""
     words = lines(call.person)
-    address = f"127.0.0.1:{PORT}"
-    async with connect(f"ws://{address}/ws", origin=f"http://{address}", max_size=None) as socket:
+    async with connect(f"{site.replace('http', 'ws', 1)}/ws", origin=site, max_size=None) as socket:
         listening = asyncio.create_task(listen(socket, call))
         speech, due = b"", time.perf_counter()
         with contextlib.suppress(ConnectionClosed):
@@ -391,7 +390,7 @@ async def check_and_delete(api: APIRequestContext, known: list[str], before: set
     return records, problems
 
 
-async def one_run(playwright: Playwright, person: Person, scenario: str, voice: dict[str, bytes]) -> dict:
+async def one_run(playwright: Playwright, person: Person, scenario: str, voice: dict[str, bytes], site: str) -> dict:
     problems: list[str] = []
     records: dict[str, dict] = {}
     seconds = 0.0
@@ -401,7 +400,7 @@ async def one_run(playwright: Playwright, person: Person, scenario: str, voice: 
             before = await ids_with(api, person.email)
         call = Call(person, scenario, time.perf_counter())
         try:
-            await converse(call, voice)
+            await converse(call, voice, site)
         finally:  # also after Ctrl+C
             seconds = time.perf_counter() - call.started
             async with crm_api(playwright) as api:  # a new sign-in, the demo can end the old one during a conversation
@@ -478,31 +477,32 @@ def notes(run: dict) -> list[str]:
     return found
 
 
-async def rehearse(count: int, scenarios: tuple[str, ...]) -> list[dict]:
+async def rehearse(count: int, scenarios: tuple[str, ...], url: str | None = None) -> list[dict]:
     CACHE.mkdir(exist_ok=True)
     file = CACHE / f"results-{time.strftime('%Y%m%d-%H%M%S')}.json"
-    model = settings()["agent"]["think"][0]["provider"]
+    model = url or settings()["agent"]["think"][0]["provider"]
     runs: list[dict] = []
     voice = record([text for person in PEOPLE for text in lines(person).values()])
     server = uvicorn.Server(uvicorn.Config(web.app, host="127.0.0.1", port=PORT, log_level="warning"))
     server.capture_signals = contextlib.nullcontext  # Ctrl+C has to reach one_run, which deletes the contact
-    serving = asyncio.create_task(server.serve())
+    serving = None if url else asyncio.create_task(server.serve())
     try:
-        while not server.started:
+        while serving and not server.started:
             await asyncio.sleep(0.05)
         async with async_playwright() as playwright:
             print(HEADER)
             for number in range(1, count + 1):
                 person, scenario = PEOPLE[(number - 1) % len(PEOPLE)], scenarios[(number - 1) % len(scenarios)]
-                runs.append(await one_run(playwright, person, scenario, voice))
+                runs.append(await one_run(playwright, person, scenario, voice, url or f"http://127.0.0.1:{PORT}"))
                 file.write_text(json.dumps({"model": model, "runs": runs}, indent=1, ensure_ascii=False), encoding="utf-8")
                 print(row(number, runs[-1]), *(f"       {note}" for note in notes(runs[-1])), sep="\n", flush=True)
                 if len(runs) >= 3 and not any(run["ok"] for run in runs[-3:]):
                     print("Stopped: three failed runs in a row.")
                     break
     finally:
-        server.should_exit = True
-        await serving
+        if serving:
+            server.should_exit = True
+            await serving
     summary(runs)
     print(f"Transcripts and all numbers: {file}")
     return runs
@@ -525,19 +525,22 @@ def summary(runs: list[dict]) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--runs", type=int, default=3, help="conversations in total (3)")
-    parser.add_argument("--model", help="provider/model for the agent's thinking, instead of THINK_MODEL")
+    where = parser.add_mutually_exclusive_group()
+    where.add_argument("--model", help="provider/model for the agent's thinking, instead of THINK_MODEL")
+    where.add_argument("--url", type=lambda url: url.rstrip("/"), help="a guide that already runs, instead of starting one")
     parser.add_argument("--scenario", choices=SCENARIOS, help="only this one")
     arguments = parser.parse_args()
     if arguments.model:
         os.environ["THINK_MODEL"] = arguments.model
-    if not os.environ.get("DEEPGRAM_API_KEY"):
+    if not arguments.url and not os.environ.get("DEEPGRAM_API_KEY"):
         parser.error("DEEPGRAM_API_KEY is not set; put it into .env")
     usual, most = (arguments.runs * m * DOLLARS_PER_MINUTE for m in (USUAL_MINUTES, MOST_SECONDS / 60))
     print(
-        f"{arguments.runs} conversations with {os.environ.get('THINK_MODEL', 'the default model')}: about ${usual:.2f}, at most ${most:.2f}"
+        f"{arguments.runs} conversations with {arguments.url or os.environ.get('THINK_MODEL', 'the default model')}: about ${usual:.2f}, at most ${most:.2f}"
     )
     logging.getLogger().setLevel(logging.WARNING)
-    runs = asyncio.run(rehearse(arguments.runs, (arguments.scenario,) if arguments.scenario else SCENARIOS))
+    scenarios = (arguments.scenario,) if arguments.scenario else SCENARIOS
+    runs = asyncio.run(rehearse(arguments.runs, scenarios, arguments.url))
     return 0 if all(run["ok"] for run in runs) else 1
 
 
