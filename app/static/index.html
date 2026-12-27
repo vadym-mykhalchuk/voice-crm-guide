@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Voice guide for EspoCRM</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%231240e0'/%3E%3Cpath d='M4 6v4M8 3v10M12 6v4' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/style.css">
@@ -19,7 +19,7 @@
     <h2>Create a contact by talking</h2>
     <p>The guide opens the public EspoCRM demo in a real browser and fills in the form while you talk. You watch every step and can interrupt at any time.</p>
   </div>
-  <canvas id="view" width="1280" height="720" role="img" aria-label="Live view of the browser that the guide controls"></canvas>
+  <canvas id="view" width="1280" height="720" role="img" aria-label="Live picture of the CRM. The same steps are written in the list What was done in the CRM."></canvas>
   <div id="dock">
     <svg id="sign" viewBox="0 0 24 24" aria-hidden="true">
       <g class="listening"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></g>
@@ -29,14 +29,15 @@
       <rect class="ended" x="7" y="7" width="10" height="10" rx="1.5"/>
       <path class="alert" d="M12 5v8M12 18h.01"/>
     </svg>
-    <p id="state" role="status">Not started</p>
+    <p id="state">Not started</p>
     <p id="hint">Your browser will ask for the microphone.</p>
     <p id="notice" role="alert" hidden></p>
     <p id="opening">Opening EspoCRM in the browser. The live view will appear here in a few seconds.</p>
     <button id="toggle" type="button">Start talking</button>
   </div>
+  <p id="announce" class="unseen" role="status"></p>
   <ul id="terms">
-    <li>Your voice is processed by Deepgram and is not stored by this site.</li>
+    <li>You talk to an AI. Deepgram processes your voice and a Google Gemini model reads the text. This site stores neither.</li>
     <li>The EspoCRM demo is public, so please use made-up details.</li>
     <li>Works best with headphones. A conversation lasts up to ten minutes.</li>
   </ul>
@@ -55,7 +56,7 @@
   </section>
   <section id="contact" aria-label="The contact">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path class="good" d="M5 12.5l4.5 4.5L19 7.5"/><path class="hold" d="M9 7v10M15 7v10"/><path class="bad" d="M12 5v8M12 18h.01"/><path class="draft" d="M5 19l1-4L16 5l3 3L9 18z"/></svg>
-    <div id="verdict"><div role="status"><h2>No contact yet</h2><p>What the CRM form shows will appear here.</p></div><a id="record" target="_blank" rel="noopener" hidden>Open the record</a></div>
+    <div id="verdict"><div><h2>No contact yet</h2><p>What the CRM form shows will appear here.</p></div><a id="record" target="_blank" rel="noopener" hidden>Open the record</a></div>
     <dl>
       <div><dt>Name</dt><dd id="full_name"></dd></div>
       <div><dt>Email</dt><dd id="email"></dd></div>
@@ -63,8 +64,8 @@
     </dl>
   </section>
   <aside>
-    <section aria-labelledby="h-words"><h2 id="h-words">Conversation</h2><p class="empty">What you both say will appear here.</p><ol id="words" tabindex="0" aria-labelledby="h-words"></ol></section>
-    <section aria-labelledby="h-steps"><h2 id="h-steps">What was done in the CRM</h2><p class="empty">Every action and its checked result.</p><ol id="steps" tabindex="0" aria-labelledby="h-steps"></ol></section>
+    <section aria-labelledby="h-words"><h2 id="h-words">Conversation</h2><p class="empty">What you both say will appear here.</p><ol id="words" role="list" tabindex="0" aria-labelledby="h-words"></ol></section>
+    <section aria-labelledby="h-steps"><h2 id="h-steps">What was done in the CRM</h2><p class="empty">Every action and its checked result.</p><ol id="steps" role="list" tabindex="0" aria-labelledby="h-steps"></ol></section>
   </aside>
 </main>
 </body>
