@@ -1,0 +1,61 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: pytest -q
+
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: docker build -t guide .
+      - name: Image is below the 4 GB limit of the hosting plan
+        run: |
+          size=$(docker run --rm --user root guide du -smx / | cut -f1)
+          echo "$size MB"
+          test "$size" -lt 4000
+      # Same limits as the hosting: 1 GB of memory without swap, 64 MB of shared memory, a port chosen by the host.
+      - name: Server answers
+        run: |
+          docker run -d --name guide --memory=1g --memory-swap=1g --shm-size=64m -e PORT=9000 -p 9000:9000 guide
+          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://localhost:9000/healthz
+      - name: Two browsers start beside it without root
+        run: |
+          docker exec -i guide python - <<'PY'
+          import os
+          from playwright.sync_api import sync_playwright
+
+          assert os.getuid() != 0
+          with sync_playwright() as p:
+              browsers = [p.chromium.launch(args=["--disable-dev-shm-usage"]) for _ in range(2)]
+              for browser in browsers:
+                  page = browser.new_page(viewport={"width": 1280, "height": 720})
+                  page.set_content("<h1>Contact</h1>")
+                  assert page.inner_text("h1") == "Contact"
+                  assert page.screenshot(type="jpeg")
+              print("Chromium", browsers[0].version)
+          PY
+          docker stats --no-stream guide
+      - name: Server stops when asked to
+        run: |
+          docker stop --time 10 guide
+          docker logs guide 2>&1 | grep "Application shutdown complete"
+          test "$(docker inspect guide --format '{{.State.OOMKilled}}')" = false
+      - if: failure()
+        run: docker logs guide
