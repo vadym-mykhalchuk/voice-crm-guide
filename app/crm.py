@@ -9,7 +9,7 @@ import asyncio
 import re
 from collections.abc import Callable
 
-from playwright.async_api import Browser, Page, Route
+from playwright.async_api import Browser, Page, Response, Route
 from playwright.async_api import Error as PlaywrightError
 
 BASE = "https://demo.us.espocrm.com/"
@@ -33,7 +33,6 @@ DUPLICATE = ".modal button[data-name=save]"
 LEAVE_FORM = ".dialog-confirm button[data-name=confirm]"
 WARNING = ".popover"
 ALERT = "#notification.alert-danger"
-SIGN_IN = "#btn-login"
 
 
 class CrmError(Exception):
@@ -73,6 +72,13 @@ class Crm:
     def __init__(self, page: Page) -> None:
         self.page = page
         self.record_url: str | None = None
+        self.signed_out = False
+        page.on("response", self._notice_sign_out)
+
+    def _notice_sign_out(self, response: Response) -> None:
+        # EspoCRM keeps showing the old page when the session has ended, so the page itself does not tell.
+        if response.status == 401:
+            self.signed_out = True
 
     @classmethod
     async def open(cls, browser: Browser, size: tuple[int, int] = WIDE) -> Crm:
@@ -88,6 +94,7 @@ class Crm:
                 # The demo signs in by itself with this address.
                 await self.page.goto(f"{BASE}?login=1&l=en_US", wait_until="commit")
                 await self.page.wait_for_selector(NAVBAR, state="attached")
+                self.signed_out = False
                 return
             except PlaywrightError as error:
                 if last_try:
@@ -98,8 +105,7 @@ class Crm:
 
     async def open_form(self) -> dict[str, str]:
         """Contacts, then Create Contact, the way a person gets there."""
-        if not await self.page.locator(NAVBAR).count():  # signed out, or a page that did not load
-            await self.login()
+        await self._sign_in_again()
         await self._leave_dialog()
         if self.page.viewport_size == {"width": PHONE[0], "height": PHONE[1]}:
             await self._point_and_click(MENU)
@@ -115,6 +121,7 @@ class Crm:
             raise CrmError("No contact has been saved in this conversation yet.")
         if self.page.url == self.record_url and await self.on_form():
             return await self.read_form()
+        await self._sign_in_again()
         await self._leave_dialog()
         await self.page.goto(self.record_url)
         try:
@@ -124,6 +131,10 @@ class Crm:
         await self._point_and_click(EDIT)
         await self.page.wait_for_selector(FIELDS["last_name"])
         return await self.read_form()
+
+    async def _sign_in_again(self) -> None:
+        if self.signed_out or not await self.page.locator(NAVBAR).count():  # or a page that did not load
+            await self.login()
 
     async def on_form(self) -> bool:
         return await self.page.locator(FIELDS["last_name"]).count() > 0
@@ -181,11 +192,11 @@ class Crm:
             await self.page.wait_for_function(
                 """([form, ...answers]) => answers.some(css => document.querySelector(css)) ||
                     (location.hash.startsWith("#Contact/view/") && !document.querySelector(form))""",
-                arg=[FIELDS["last_name"], WARNING, DUPLICATE, ALERT, SIGN_IN],
+                arg=[FIELDS["last_name"], WARNING, DUPLICATE, ALERT],
             )
         except PlaywrightError as error:
             raise CrmError("EspoCRM did not confirm the save. The contact may or may not exist.") from error
-        if await self.page.locator(SIGN_IN).count():
+        if self.signed_out:
             raise CrmError("EspoCRM signed out and did not save. The form has to be opened and filled in again.")
 
     async def _check_saved(self, wanted: dict[str, str]) -> dict:

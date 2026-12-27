@@ -167,11 +167,11 @@ const MIC_ERRORS = {
 function listen(samples) {
   if (live.heard || document.body.dataset.state !== 'listening') return;
   if (samples.some(s => Math.abs(s) > 300)) heard();
-  else if (++live.silent === 250) notice('I cannot hear you yet. If you are talking, check that the microphone is not muted and that the browser uses the right one.');
+  else if (++live.silent === 125) notice('I cannot hear you yet. If you are talking, check that the microphone is not muted and that the browser uses the right one.');
 }
 
 function heard() {
-  if (live.silent >= 250 && !live.heard) notice('');
+  if (live.silent >= 125 && !live.heard) notice('');
   live.heard = true;
 }
 

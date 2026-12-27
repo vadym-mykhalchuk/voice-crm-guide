@@ -132,10 +132,11 @@ def settings() -> dict:
                     "version": "v2",
                     "model": "flux-general-en",
                     "keyterms": ["EspoCRM"],
+                    # Patient, because people make pauses when they spell.
                     "eot_threshold": 0.85,
                     "eot_timeout_ms": 7000,
                 }
-            },  # patient: people spell with pauses
+            },
             "think": [
                 {"provider": dict(zip(("type", "model"), name.split("/", 1))), "prompt": PROMPT, "functions": tools}
                 for name in models
@@ -234,7 +235,9 @@ class Session:
         """Deepgram drops the answer to a cancelled call, but the page did change and the agent has to know."""
         if fact := self.facts.pop(call_id, None):
             await self.to_agent(json.dumps({"type": "UpdatePrompt", "prompt": fact}))
-            if call_id == self.saved_by:  # nothing else would make the agent say this
+            if call_id == self.saved_by:
+                # A cough can cancel a call too, and then the agent has nothing to answer and stays silent. While the
+                # person talks, Deepgram refuses this message, and the agent uses the fact above in its answer.
                 news = "By the way, the contact was saved before you interrupted. You can still correct it."
                 await self.to_agent(json.dumps({"type": "InjectAgentMessage", "behavior": "queue", "message": news}))
 

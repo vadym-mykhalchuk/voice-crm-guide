@@ -134,8 +134,8 @@ async def visitor(browser, monkeypatch):
         await context.add_init_script(EAR)
         visitor = Visitor(await context.new_page(), deepgram, server)
 
-        async def open_and_remember(browser):
-            visitor.guides.append(await Crm.open(browser))
+        async def open_and_remember(*args):
+            visitor.guides.append(await Crm.open(*args))
             return visitor.guides[-1]
 
         monkeypatch.setattr(main, "Crm", SimpleNamespace(open=open_and_remember))
@@ -264,7 +264,7 @@ async def test_talking_stops_the_voice_and_the_typing(person, visitor):
     assert entry["action"] == "set_fields" and entry["result"] == {"form": form, "interrupted_before": left}
     assert "interrupted" in report and person["first_name"] in report
     assert agent.answered_after_cancel == []
-    await expect(visitor.steps.locator("> *").nth(1)).to_contain_text(re.compile("(?is)not typed.*phone"))
+    await expect(visitor.steps.locator("> *").nth(1)).to_contain_text(re.compile("not typed.*phone", re.IGNORECASE | re.DOTALL))
 
     assert not (await agent.calls("save_contact"))["saved"]
     assert await visitor.steps.locator("a").count() == 0

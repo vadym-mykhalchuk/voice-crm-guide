@@ -46,7 +46,7 @@ SCENARIOS = ("normal", "correction", "question")
 DOLLARS_PER_MINUTE = 0.075
 USUAL_MINUTES, MOST_SECONDS = 2, 240
 
-TICK = 0.04  # the page sends the microphone in pieces of this length
+TICK = 0.08  # the page sends the microphone in pieces of this length
 PIECE = int(MIC_RATE * TICK) * 2
 PAUSE = 1.5  # the agent has finished when it is quiet for this long
 PATIENCE = 15  # how long the person waits for an answer that does not come
@@ -306,7 +306,7 @@ class Call:
 
 
 async def converse(call: Call, voice: dict[str, bytes]) -> None:
-    """Hold the conversation: a piece of speech or silence every 40 ms, like a microphone."""
+    """Hold the conversation: a piece of speech or silence every 80 ms, like a microphone."""
     words = lines(call.person)
     address = f"127.0.0.1:{PORT}"
     async with connect(f"ws://{address}/ws", origin=f"http://{address}", max_size=None) as socket:
@@ -482,7 +482,7 @@ def notes(run: dict) -> list[str]:
 async def rehearse(count: int, scenarios: tuple[str, ...]) -> list[dict]:
     CACHE.mkdir(exist_ok=True)
     file = CACHE / f"results-{time.strftime('%Y%m%d-%H%M%S')}.json"
-    model = settings()["agent"]["think"]["provider"]
+    model = settings()["agent"]["think"][0]["provider"]
     runs: list[dict] = []
     voice = record([text for person in PEOPLE for text in lines(person).values()])
     server = uvicorn.Server(uvicorn.Config(web.app, host="127.0.0.1", port=PORT, log_level="warning"))

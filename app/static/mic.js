@@ -1,4 +1,4 @@
-// Resamples the microphone signal to 16 kHz and packs it as 16-bit samples, 40 ms at a time.
+// Resamples the microphone signal to 16 kHz and packs it as 16-bit samples, 80 ms at a time, the size Deepgram asks for.
 // The filter (a windowed sinc) removes everything above 8 kHz first; a plain average folds hiss back into the speech.
 const STEP = sampleRate / 16000, WIDE = Math.max(1, STEP), HALF = Math.ceil(16 * WIDE), FINE = 640;
 const KERNEL = Float32Array.from({length: HALF * FINE + 1}, (_, i) => {
@@ -7,7 +7,7 @@ const KERNEL = Float32Array.from({length: HALF * FINE + 1}, (_, i) => {
 });
 
 registerProcessor('mic', class extends AudioWorkletProcessor {
-  past = new Float32Array(2 * HALF); seen = 2 * HALF; next = HALF; out = new Int16Array(640); at = 0;
+  past = new Float32Array(2 * HALF); seen = 2 * HALF; next = HALF; out = new Int16Array(1280); at = 0;
 
   process([input]) {
     const {past, out} = this;
