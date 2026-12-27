@@ -6,7 +6,7 @@ import json
 import pytest
 
 from app.crm import FIELDS, CrmError
-from app.voice import TOOLS, Session
+from app.voice import TOOLS, VOICE_RATE, Session
 
 pytestmark = pytest.mark.anyio
 JANE = {"first_name": "Jane", "last_name": "O'Neil", "email": "jane@example.com", "phone": ""}
@@ -23,10 +23,17 @@ class FakeCrm:
         self.form = dict.fromkeys(FIELDS, "")
         return dict(self.form)
 
+    async def edit_saved(self):
+        self.form = dict(self.saves[-1][0])
+        return dict(self.form)
+
     async def read_form(self):
+        if self.form is None:
+            raise CrmError("The contact form is not open.")
         return dict(self.form)
 
     async def set_fields(self, values, stopped):
+        await self.read_form()
         for name, value in values.items():
             if stopped():
                 break
@@ -41,7 +48,10 @@ class FakeCrm:
             await self.pause()
         if isinstance(self.next_save, Exception):
             raise self.next_save
-        return self.next_save or {"saved": True, "verified": True}
+        if self.next_save:
+            return self.next_save
+        self.form = None
+        return {"saved": True, "verified": True}
 
 
 class Talk:
@@ -59,10 +69,26 @@ class Talk:
     async def _browser(self, data):
         self.shown.append(data)
 
-    async def says(self, role, text):
-        if role == "user":
-            await self.session.on_message('{"type": "UserStartedSpeaking"}')
+    async def starts(self):
+        await self.session.on_message('{"type": "UserStartedSpeaking"}')
+
+    async def text(self, role, text):
         await self.session.on_message(json.dumps({"type": "ConversationText", "role": role, "content": text}))
+
+    async def says(self, role, text, seconds=0.1):
+        """The agent's sound arrives at once, so what the person says next comes that many seconds before its end."""
+        if role == "user":
+            await self.starts()
+        await self.text(role, text)
+        if role == "assistant":
+            await self.session.on_message(bytes(int(seconds * 2 * VOICE_RATE)))
+
+    async def cancel(self, call_id):
+        await self.session.on_message(json.dumps({"type": "FunctionCallCancelled", "functions": [{"id": call_id}]}))
+
+    async def fill(self, **changes):
+        await self.tool("open_contact_form")
+        await self.tool("set_fields", **{**JANE, **changes})
 
     async def request(self, name, **arguments):
         self.calls += 1
@@ -88,20 +114,15 @@ async def talk():
 
 
 async def test_saves_after_read_back_and_answer(talk):
-    await talk.tool("open_contact_form")
-    await talk.tool("set_fields", **JANE)
+    await talk.fill()
     await talk.says("assistant", "I have Jane O'Neil, jane at example dot com. Shall I save it?")
     await talk.says("user", "Yes, please.")
     assert (await talk.tool("save_contact"))["saved"]
     assert talk.crm.saves == [(JANE, False)]
-    # One answer is good for one save.
-    assert not (await talk.tool("save_contact"))["saved"]
-    assert len(talk.crm.saves) == 1
 
 
 async def test_refuses_to_save_what_the_person_did_not_confirm(talk):
-    await talk.tool("open_contact_form")
-    await talk.tool("set_fields", **JANE)
+    await talk.fill()
     assert "error" in await talk.tool("save_contact")  # nothing was read back
 
     await talk.says("assistant", "Let me save that for you.")
@@ -114,8 +135,7 @@ async def test_refuses_to_save_what_the_person_did_not_confirm(talk):
 
 
 async def test_a_correction_needs_a_new_answer(talk):
-    await talk.tool("open_contact_form")
-    await talk.tool("set_fields", **JANE)
+    await talk.fill()
     await talk.says("assistant", "Jane O'Neil. Save?")
     await talk.says("user", "Wait, her first name is Joan.")
     assert (await talk.tool("set_fields", first_name="Joan"))["form"]["first_name"] == "Joan"
@@ -127,8 +147,7 @@ async def test_a_correction_needs_a_new_answer(talk):
 
 
 async def test_a_form_changed_behind_the_agent_is_not_saved(talk):
-    await talk.tool("open_contact_form")
-    await talk.tool("set_fields", **JANE)
+    await talk.fill()
     await talk.says("assistant", "Jane O'Neil. Save?")
     await talk.says("user", "Yes.")
     talk.crm.form["email"] = "other@example.com"
@@ -140,7 +159,7 @@ async def test_a_form_changed_behind_the_agent_is_not_saved(talk):
 async def test_talking_stops_the_typing_and_the_sound(talk):
     async def interrupt():
         talk.crm.pause = None
-        await talk.session.on_message('{"type": "UserStartedSpeaking"}')
+        await talk.starts()
 
     await talk.tool("open_contact_form")
     talk.crm.pause = interrupt
@@ -153,11 +172,10 @@ async def test_talking_stops_the_typing_and_the_sound(talk):
 async def test_a_cancelled_save_is_finished_and_reported(talk):
     async def cancel():
         talk.crm.pause = None
-        await talk.session.on_message('{"type": "UserStartedSpeaking"}')
-        await talk.session.on_message(json.dumps({"type": "FunctionCallCancelled", "functions": [{"id": f"fc_{talk.calls}"}]}))
+        await talk.starts()
+        await talk.cancel(f"fc_{talk.calls}")
 
-    await talk.tool("open_contact_form")
-    await talk.tool("set_fields", **JANE)
+    await talk.fill()
     await talk.says("assistant", "Jane O'Neil. Save?")
     await talk.says("user", "Yes.")
     talk.crm.pause = cancel
@@ -173,15 +191,14 @@ async def test_a_call_cancelled_before_it_starts_does_nothing(talk):
     talk.crm.pause = release.wait
     await talk.request("set_fields", first_name="Jane")
     waiting = await talk.request("set_fields", last_name="Wrong")
-    await talk.session.on_message(json.dumps({"type": "FunctionCallCancelled", "functions": [{"id": waiting}]}))
+    await talk.cancel(waiting)
     release.set()
     await talk.settle()
     assert talk.crm.form["last_name"] == ""
 
 
 async def test_duplicate_needs_a_report_and_another_answer(talk):
-    await talk.tool("open_contact_form")
-    await talk.tool("set_fields", **JANE)
+    await talk.fill()
     await talk.says("assistant", "Jane O'Neil. Save?")
     await talk.says("user", "Yes.")
     talk.crm.next_save = {"saved": False, "possible_duplicates": ["Jane O'Neil"]}
@@ -195,8 +212,7 @@ async def test_duplicate_needs_a_report_and_another_answer(talk):
 
 
 async def test_failures_reach_the_agent_and_one_answer_is_not_reused(talk):
-    await talk.tool("open_contact_form")
-    await talk.tool("set_fields", **JANE)
+    await talk.fill()
     await talk.says("assistant", "Jane O'Neil. Save?")
     await talk.says("user", "Yes.")
     talk.crm.next_save = CrmError("EspoCRM did not confirm the save.")
@@ -209,3 +225,190 @@ async def test_failures_reach_the_agent_and_one_answer_is_not_reused(talk):
 
 def test_only_save_waits_for_the_end_of_the_turn():
     assert [t["name"] for t in TOOLS if t.get("defer_until_eot")] == ["save_contact"]
+
+
+@pytest.mark.parametrize(
+    ("last_name", "said", "saved"),
+    [
+        ("Smith", "Jane, S, M, I, T, H.", True),
+        ("O'Neil", "Jane O Neil.", True),
+        ("Ma", "Your email is in the form.", False),
+        ("Li", "I will click the button.", False),
+    ],
+)
+async def test_the_name_must_be_said_as_a_name(talk, last_name, said, saved):
+    await talk.fill(last_name=last_name)
+    await talk.says("assistant", said + " Shall I save it?")
+    await talk.says("user", "Yes.")
+    assert (await talk.tool("save_contact"))["saved"] is saved
+
+
+async def test_a_sound_during_the_read_back_is_not_an_answer(talk):
+    await talk.fill()
+    await talk.says("assistant", "I have Jane O'Neil, jane at example dot com. Shall I save it?", seconds=6)
+    await talk.says("user", "Mm-hm.")
+    assert not (await talk.tool("save_contact"))["saved"]
+    await talk.says("user", "Yes.")
+    assert not (await talk.tool("save_contact"))["saved"]  # the values were still never heard
+    await talk.says("assistant", "I have Jane O'Neil, jane at example dot com. Shall I save it?")
+    await talk.says("user", "Yes.")
+    assert (await talk.tool("save_contact"))["saved"]
+
+
+async def test_a_read_back_prepared_while_the_person_still_talks_is_not_heard(talk):
+    await talk.fill()
+    await talk.starts()
+    await talk.text("assistant", "I have Jane O'Neil. Shall I save it?")  # no sound: the turn is not confirmed
+    await talk.text("user", "That is her name")
+    assert not (await talk.tool("save_contact"))["saved"]
+    await talk.says("user", "and she works in Boston.")
+    assert not (await talk.tool("save_contact"))["saved"]
+
+
+async def test_an_answer_to_another_question_does_not_allow_save(talk):
+    await talk.fill()
+    await talk.says("assistant", "Got it, Jane O'Neil. What is the phone number?")
+    await talk.says("user", "What is a team?")
+    assert not (await talk.tool("save_contact"))["saved"]
+
+
+async def test_each_question_needs_its_own_answer(talk):
+    await talk.fill()
+    await talk.says("assistant", "I have Jane O'Neil. Shall I save it?")
+    await talk.says("user", "What is a team?")
+    await talk.says("assistant", "Teams decide who can see the contact. Shall I save it?")
+    assert not (await talk.tool("save_contact"))["saved"]
+    await talk.says("user", "Yes.")
+    assert (await talk.tool("read_form"))["form"] == JANE  # looking at unchanged values takes nothing back
+    assert (await talk.tool("save_contact"))["saved"]
+
+
+async def test_save_may_be_requested_before_the_text_of_the_answer(talk):
+    await talk.fill()
+    await talk.says("assistant", "Jane O'Neil. Save?")
+    await talk.starts()
+    assert (await talk.tool("save_contact"))["saved"]
+
+
+async def test_an_interrupted_correction_is_not_reported_as_typed(talk):
+    async def interrupt():
+        await talk.starts()
+
+    await talk.fill()
+    talk.crm.pause = interrupt
+    result = await talk.tool("set_fields", first_name="Joan", email="joan@example.com")
+    assert result["form"] == {**JANE, "first_name": "Joan"}
+    assert result["interrupted_before"] == ["email"]
+
+
+async def test_talking_before_save_is_pressed_stops_it(talk):
+    await talk.fill()
+    await talk.says("assistant", "Jane O'Neil. Save?")
+    await talk.says("user", "Yes.")
+    read_form = talk.crm.read_form
+
+    async def interrupt():
+        await talk.starts()
+        return await read_form()
+
+    talk.crm.read_form = interrupt
+    assert "error" in await talk.tool("save_contact")
+    assert talk.crm.saves == []
+
+
+async def test_a_correction_during_save_goes_through_the_saved_record(talk):
+    async def correct():
+        talk.crm.pause = None
+        await talk.starts()
+        await talk.cancel(f"fc_{talk.calls}")
+        await talk.request("set_fields", first_name="Joan")
+
+    await talk.fill()
+    await talk.says("assistant", "Jane O'Neil. Save?")
+    await talk.says("user", "Yes.")
+    talk.crm.pause = correct
+    await talk.request("save_contact")
+    await talk.settle()
+    fact, answer = talk.sent[-2:]
+    assert fact["type"] == "UpdatePrompt" and '"saved": true' in fact["prompt"]
+    assert "not open" in answer["content"]
+
+    await talk.tool("edit_saved_contact")
+    await talk.tool("set_fields", first_name="Joan")
+    assert not (await talk.tool("save_contact"))["saved"]
+    await talk.says("assistant", "Now it is Joan O'Neil. Save?")
+    await talk.says("user", "Yes.")
+    assert (await talk.tool("save_contact"))["saved"]
+    assert [form["first_name"] for form, _ in talk.crm.saves] == ["Jane", "Joan"]
+
+
+async def test_a_cancel_that_crosses_the_answer_still_reports_the_result(talk):
+    await talk.fill()
+    await talk.cancel(f"fc_{talk.calls}")
+    assert talk.sent[-1]["type"] == "UpdatePrompt" and "jane@example.com" in talk.sent[-1]["prompt"]
+    sent = len(talk.sent)
+    await talk.tool("get_action_log")
+    await talk.cancel(f"fc_{talk.calls}")
+    assert len(talk.sent) == sent + 1  # the log changes nothing and does not belong in the prompt
+
+
+async def test_a_change_after_a_duplicate_report_needs_a_new_report(talk):
+    await talk.fill()
+    await talk.says("assistant", "Jane O'Neil. Save?")
+    await talk.says("user", "Yes.")
+    talk.crm.next_save = {"saved": False, "possible_duplicates": ["Jane O'Neil"]}
+    await talk.tool("save_contact")
+    await talk.tool("set_fields", first_name="Joan")
+    await talk.says("assistant", "Joan O'Neil. Save?")
+    await talk.says("user", "Yes.")
+    await talk.tool("save_contact", create_duplicate=True)
+    assert talk.crm.saves[-1][1] is False
+
+
+async def test_calls_in_one_request_run_in_order_and_the_same_id_saves_once(talk):
+    calls = [
+        {"id": "a", "name": "open_contact_form", "arguments": "{}", "client_side": True, "thought_signature": "sig"},
+        {"id": "b", "name": "set_fields", "arguments": json.dumps(JANE), "client_side": True},
+    ]
+    await talk.session.on_message(json.dumps({"type": "FunctionCallRequest", "functions": calls}))
+    await talk.settle()
+    assert [m["id"] for m in talk.sent] == ["a", "b"] and talk.crm.form == JANE
+    assert [m.get("thought_signature") for m in talk.sent] == ["sig", None]
+
+    await talk.says("assistant", "Jane O'Neil. Save?")
+    await talk.says("user", "Yes.")
+    save = {"id": "c", "name": "save_contact", "arguments": "{}", "client_side": True}
+    await talk.session.on_message(json.dumps({"type": "FunctionCallRequest", "functions": [save, save]}))
+    await talk.settle()
+    assert len(talk.crm.saves) == 1
+
+
+async def test_an_unexpected_failure_is_answered_and_the_next_call_works(talk):
+    async def fail():
+        raise KeyError("email")
+
+    await talk.tool("open_contact_form")
+    talk.crm.pause = fail
+    assert "error" in await talk.tool("set_fields", first_name="Jane")
+    assert json.loads(talk.shown[-1])["result"]["error"] and json.loads(talk.shown[-2]) == {"type": "busy", "on": False}
+    talk.crm.pause = None
+    assert (await talk.tool("read_form"))["form"]["first_name"] == "Jane"
+
+
+async def test_every_call_reports_that_the_site_did_not_open(talk):
+    ready = asyncio.get_running_loop().create_future()
+    ready.set_exception(CrmError("The EspoCRM demo site did not open."))
+    talk.session.ready = ready
+    for _ in range(2):
+        assert await talk.tool("open_contact_form") == {"error": "The EspoCRM demo site did not open."}
+
+
+async def test_a_call_cancelled_while_the_site_opens_does_nothing(talk):
+    ready = asyncio.get_running_loop().create_future()
+    talk.session.ready = ready
+    call_id = await talk.request("open_contact_form")
+    await asyncio.sleep(0)
+    await talk.cancel(call_id)
+    ready.set_result(None)
+    await talk.settle()
+    assert talk.sent == [] and talk.session.actions == []
