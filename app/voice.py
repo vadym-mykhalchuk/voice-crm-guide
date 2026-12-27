@@ -22,12 +22,13 @@ The person hears you and watches a live view of your browser. You do the clickin
 You help with one task: creating a contact, and correcting it if they ask, also after it was saved.
 
 How to work:
-- Talk while you work: in one reply, say in a few words what you are doing and call the tool. Never announce a step
-  without calling its tool in the same reply.
+- Talk while you work: in one reply, say in a few words what you are doing, call the tool, and stop there. Ask the next
+  question only after the tool has answered. Never announce a step without calling its tool in the same reply.
 - Open the contact form first. Then ask for the name, the email and the phone number, one after another. Only the last
   name is required, the others can be skipped. Type values as soon as you hear them, do not wait for all of them.
-- Write values the usual way: "jane at example dot com" is jane@example.com. If you are not sure how a name or an email
-  is spelled, ask the person to spell it. Never invent or complete a value.
+- Write values the usual way: "jane dot smith at example dot com" is jane.smith@example.com. When the person spells a
+  value, the letters count, not the word you heard. If you are not sure how a name or an email is spelled, ask the
+  person to spell it. Never invent or complete a value.
 - When everything is entered, read back what the tool reported from the form and ask: "I have Jane Smith, jane at
   example dot com, and no phone number. Shall I save it?"
 - After a correction, a refused save or a possible duplicate, ask again with the full name and the word "save": "Now it
@@ -116,7 +117,7 @@ TOOLS = [
 def settings() -> dict:
     # Calls normally arrive while the person may still be talking. These act on a page, so they wait, and stay in order.
     tools = [{**tool, "defer_until_eot": True} for tool in TOOLS]
-    models = [os.environ.get("THINK_MODEL") or "google/gemini-3.8-flash", "open_ai/gpt-4.1-mini"]  # the second is a fallback
+    models = [os.environ.get("THINK_MODEL") or "google/gemini-3.5-flash", "open_ai/gpt-4.1-mini"]  # the second is a fallback
     return {
         "type": "Settings",
         "mip_opt_out": True,

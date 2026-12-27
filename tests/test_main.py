@@ -8,7 +8,7 @@ from starlette.websockets import WebSocketDisconnect
 from websockets.exceptions import InvalidMessage
 
 from app import main
-from app.crm import CrmError
+from app.crm import CrmError, _plain_look
 
 HOME = {"origin": "http://testserver"}
 
@@ -227,3 +227,13 @@ async def test_the_next_frame_waits_for_the_viewer():
     seen.set()
     await asyncio.sleep(0.05)
     assert page.cdp.acks == 1
+
+
+def test_a_request_cut_off_by_the_end_of_a_conversation_raises_nothing():
+    class ClosedRoute:
+        async def fetch(self):
+            raise PlaywrightError("Request context disposed")
+
+        abort = fetch
+
+    asyncio.run(_plain_look(ClosedRoute()))

@@ -6,6 +6,7 @@ Every method reports what is on the page after the action, never what was asked 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import re
 from collections.abc import Callable
 
@@ -51,7 +52,12 @@ def same(field: str, a: str, b: str) -> bool:
 
 async def _plain_look(route: Route) -> None:
     """Show the default theme, left to right, in this browser only. The shared account is not changed."""
-    response = await route.fetch()
+    try:
+        response = await route.fetch()
+    except PlaywrightError:  # the conversation ended meanwhile, or the site did not answer and login() tries again
+        with contextlib.suppress(PlaywrightError):
+            await route.abort()
+        return
     try:
         data = await response.json()
         data["preferences"].update(theme=None, themeParams=None)
