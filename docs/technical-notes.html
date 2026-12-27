@@ -46,7 +46,7 @@ each step. You can interrupt it at any time. It reports “saved” only after t
 <h2>Try it in one minute</h2>
 <ol>
 <li>Open the demo, press <b>Start talking</b> and allow the microphone. Use made-up details, the CRM is public.</li>
-<li>Say: “Let’s add a contact. Her name is Joan Miller.” Then give an email address.</li>
+<li>Say: “Joan Miller, joan at example dot com.”</li>
 <li>When the agent asks whether to save, interrupt it: “Wait, it is Jane, not Joan.” Watch the form change.</li>
 <li>Say yes. Then ask: “What did you do so far?” The page has a link, so you can open the record yourself.</li>
 </ol>
@@ -74,7 +74,8 @@ each step. You can interrupt it at any time. It reports “saved” only after t
 <p>Each conversation has one WebSocket to your browser, one to Deepgram, and its own Chromium. The language model can act only through six tools:
 open the form, set fields, read the form, save, edit the saved contact, and read the action log. Tools run one at a time in a separate
 task, so the agent can keep talking while the browser works. A tool that touches the form returns what the page shows after the step,
-not what the model asked for. The screen travels as JPEG frames, and a slow connection gets fewer of them.</p>
+not what the model asked for. The screen travels as JPEG frames. The next one leaves when
+your page has drawn the last, so a slow connection gets fewer frames and the voice is not delayed. A phone gets the CRM’s own narrow layout.</p>
 
 <h2>Decisions and reasons</h2>
 <div class="decision"><div><h3>A real browser on the server</h3><code>app/crm.py</code></div>
@@ -90,21 +91,21 @@ The language model is still a setting (<code>THINK_MODEL</code>).</p></div>
 attributes such as <code class="keep">data-name="firstName"</code> stay. I find the fields and buttons by these attributes. The server’s browser
 also ignores the account’s theme, without changing it for others.</p></div>
 <div class="decision"><div><h3>The server decides when Save is allowed</h3><code>app/voice.py, Session._save()</code></div>
-<p>A model can believe that it heard a “yes”, so a rule in the prompt is not enough. The server allows Save only if the form has not changed
-since the agent said the last name aloud, and you have spoken after that. A correction starts this over. One answer allows one attempt,
-and a duplicate warning needs a new answer.</p></div>
+<p>A model can believe that it heard a “yes”, so a rule in the prompt is not enough. The server allows Save only if you heard the last name
+and the question whether to save, the form has not changed since, and you spoke after that. The server knows how long the sound plays,
+so words that you cut off do not count as heard. A correction starts this over. One answer allows one attempt.</p></div>
 <div class="decision"><div><h3>“Saved” means checked</h3><code>app/crm.py, Crm.save()</code></div>
 <p>A form that closes is not proof. After Save, the server loads the record again and compares the name, email and phone with the form. It
 ignores format, because EspoCRM rewrites phone numbers. Any difference goes back to the agent.</p></div>
 <div class="decision"><div><h3>Clear rules for interruptions</h3><code>app/voice.py, on_message()<br>app/static/app.js, hush()</code></div>
 <p>When you start to talk, the sound stops and typing stops before the next field. The agent is told which fields are missing. Save is
-different: it waits until you have finished your sentence, and once it is pressed, it is finished and reported. If I stopped it halfway,
+different: until it is pressed, your voice stops it too, but once it is pressed, it is finished and reported. If I stopped it halfway,
 nobody would know whether the contact exists.</p></div>
 <div class="decision"><div><h3>Its report comes from a log</h3><code>app/voice.py, get_action_log</code></div>
 <p>When you ask what it did, the agent reads the server’s list of actions and results. The list includes failed and interrupted steps.</p></div>
 <div class="decision"><div><h3>A public link, a private key</h3><code>app/main.py</code></div>
 <p>The Deepgram key stays on the server. Another website cannot start a conversation from its own pages, because the server checks the
-<code>Origin</code> header. The Chromium on the server can load only the EspoCRM demo.</p></div>
+<code>Origin</code> header. The Chromium on the server can reach only the EspoCRM demo.</p></div>
 
 <h2>What I measured</h2>
 <table>
@@ -122,7 +123,8 @@ nobody would know whether the contact exists.</p></div>
 </tbody>
 </table>
 <p>The Save and interruption rules have tests that need no browser and no network (<code class="keep">tests/test_voice.py</code>). The form has tests against the
-real EspoCRM demo (<code class="keep">tests/test_crm_live.py</code>).</p>
+real EspoCRM demo (<code class="keep">tests/test_crm_live.py</code>), and the whole product
+runs against it with a scripted voice service (<code class="keep">tests/test_whole_stack.py</code>).</p>
 
 <h2>Known limits</h2>
 <ul>

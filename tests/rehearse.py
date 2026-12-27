@@ -191,12 +191,9 @@ class Call:
                 self.said += " " + event["content"]
         elif kind == "busy":
             self.busy = event["on"]
-            if self.busy:
-                self.steps = len(self.actions)
-            else:
+            if not self.busy:
                 self.owes = True
-                # Reading the log is the only tool that the app does not report as an action.
-                self.log_reads += self.steps == len(self.actions)
+                self.log_reads += 1  # the only tool without an action event; the others are taken off again there
         elif kind == "action":
             self._action(event)
         elif kind == "error":
@@ -217,6 +214,7 @@ class Call:
         self.last, self.owes = now, False
 
     def _action(self, event: dict) -> None:
+        self.log_reads -= 1
         self.actions.append({key: event[key] for key in ("at_second", "action", "arguments", "result")})
         result = event["result"]
         self.form = result.get("form", self.form)

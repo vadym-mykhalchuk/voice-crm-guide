@@ -114,7 +114,7 @@ aside h2{padding:11px 18px;font-size:15px;font-weight:650;border-bottom:1px soli
 aside ol{flex:1;overflow:auto;overscroll-behavior:contain;padding:14px 18px;overflow-wrap:anywhere}
 aside ol:focus-visible{outline-offset:-3px}
 #words{display:flex;flex-direction:column;gap:10px;font-size:15px;line-height:1.45}
-#words li{max-width:88%;padding:8px 12px;border-radius:12px 12px 12px 3px;background:var(--quiet)}
+#words li{position:relative;max-width:88%;padding:8px 12px;border-radius:12px 12px 12px 3px;background:var(--quiet)}
 #words li:first-child{margin-top:auto}
 #words .user{align-self:flex-end;border-radius:12px 12px 3px 12px;background:var(--blue);color:#fff}
 #words .cut::after{content:"You interrupted here";display:block;margin-top:2px;font-size:13px;color:var(--mute)}

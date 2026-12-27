@@ -3,14 +3,15 @@
 Talk to it, and it creates a contact in the public [EspoCRM demo](https://demo.us.espocrm.com/) while you watch. It works in a real
 browser, says what it is doing, and can be interrupted at any point.
 
-[Live demo](TODO-LINK-DEMO) · [Technical notes](docs/technical-notes.pdf): how it works, the decisions, what was measured
+[Technical notes](docs/technical-notes.pdf): how it works, the decisions, what was measured
 
 | File | Role |
 |---|---|
 | `app/voice.py` | The agent's instructions and tools, interruptions, the rule for when Save is allowed |
 | `app/crm.py` | Drives the contact form and checks the saved record |
 | `app/main.py` | The page, the WebSocket, the live screen, limits |
-| `app/static/` | The page: microphone, playback, live view, transcript, action list |
+| `app/index.html`, `app/static/` | The page: microphone, playback, live view, transcript, action list |
+| `tests/rehearse.py` | Talks to the running guide with a recorded voice and counts what was really saved (Windows, uses the key) |
 
 ## Run it
 
@@ -31,7 +32,7 @@ Open http://localhost:8000. Browsers allow the microphone only on `localhost` or
 
 ```
 pytest            # rules, limits, page; no network
-pytest -m live    # the form on the real EspoCRM demo; deletes the contacts it creates
+pytest -m live    # the real EspoCRM demo with a scripted voice service, no key needed; about ten minutes, deletes its contacts
 ruff check .
 ```
 
