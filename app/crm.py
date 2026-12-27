@@ -14,6 +14,8 @@ from playwright.async_api import Error as PlaywrightError
 
 BASE = "https://demo.us.espocrm.com/"
 WIDTH, HEIGHT = 1280, 720
+# The person hears silence while a step waits, so Playwright's usual 30 seconds are far too long.
+STEP_MS = 10_000
 
 # The demo account is shared: visitors change its language, theme and even its text direction.
 # Attributes stay the same, visible labels and positions do not.
@@ -23,8 +25,14 @@ FIELDS = {
     "email": ".cell[data-name=emailAddress] input.email-address",
     "phone": ".cell[data-name=phoneNumber] input.phone-number",
 }
-SAVE = "button[data-action=save]"
+NAVBAR = '#navbar a[href="#Contact"]'
+EDIT = '#main [data-action="edit"]'
+SAVE = "button[data-action=save]:visible"
 DUPLICATE = ".modal button[data-name=save]"
+LEAVE_FORM = ".dialog-confirm button[data-name=confirm]"
+WARNING = ".popover"
+ALERT = "#notification.alert-danger"
+SIGN_IN = "#btn-login"
 
 
 class CrmError(Exception):
@@ -34,7 +42,8 @@ class CrmError(Exception):
 def same(field: str, a: str, b: str) -> bool:
     """EspoCRM reformats phone numbers and lowercases emails, so compare the meaning."""
     if field == "phone":
-        return re.sub(r"\D", "", a) == re.sub(r"\D", "", b)
+        # The demo stores a phone number without any digits too, so then compare the text.
+        return (re.sub(r"\D", "", a) or a) == (re.sub(r"\D", "", b) or b)
     if field == "email":
         return a.strip().lower() == b.strip().lower()
     return " ".join(a.split()) == " ".join(b.split())
@@ -67,24 +76,32 @@ class Crm:
     @classmethod
     async def open(cls, browser: Browser) -> Crm:
         context = await browser.new_context(viewport={"width": WIDTH, "height": HEIGHT}, locale="en-US")
+        context.set_default_timeout(STEP_MS)
         await context.route(re.compile(r"/api/v1/App/user\??$"), _plain_look)
         await context.route("**/*", _only_the_demo)
         return cls(await context.new_page())
 
     async def login(self) -> None:
-        try:
-            await self.page.goto(BASE)
-            await self.page.select_option("#field-language", "en_US")
-            await self.page.click("#btn-login")
-            await self.page.wait_for_selector('#navbar a[href="#Contact"]', state="attached")
-        except PlaywrightError as error:
-            raise CrmError("The EspoCRM demo site did not open.") from error
+        for last_try in (False, True):
+            try:
+                # The demo signs in by itself with this address.
+                await self.page.goto(f"{BASE}?login=1&l=en_US", wait_until="commit")
+                await self.page.wait_for_selector(NAVBAR, state="attached")
+                return
+            except PlaywrightError as error:
+                if last_try:
+                    raise CrmError(
+                        "The EspoCRM demo site did not open in two tries. Please end this conversation and start a new one later."
+                    ) from error
+                await asyncio.sleep(2)
 
     async def open_form(self) -> dict[str, str]:
         """Contacts, then Create Contact, the way a person gets there."""
-        self.record_url = None
+        if not await self.page.locator(NAVBAR).count():  # signed out, or a page that did not load
+            await self.login()
         await self._leave_dialog()
-        await self._point_and_click('#navbar a[href="#Contact"]')
+        await self._point_and_click(NAVBAR)
+        await self._leave_form_for('#main a[href="#Contact/create"]')
         await self._point_and_click('#main a[href="#Contact/create"]')
         await self.page.wait_for_selector(FIELDS["last_name"])
         return await self.read_form()
@@ -92,18 +109,21 @@ class Crm:
     async def edit_saved(self) -> dict[str, str]:
         """Open the contact saved in this session for a correction."""
         if not self.record_url:
-            raise CrmError("No contact has been saved in this session yet.")
-        if self.page.url != self.record_url:
-            await self.page.goto(self.record_url)
-        await self._point_at('#main [data-action="edit"]')
-        # The button edits in place and keeps the address; the edit page has its own, which save() relies on.
-        await self.page.goto(self.record_url.replace("/view/", "/edit/"))
+            raise CrmError("No contact has been saved in this conversation yet.")
+        if self.page.url == self.record_url and await self.on_form():
+            return await self.read_form()
+        await self._leave_dialog()
+        await self.page.goto(self.record_url)
+        try:
+            await self._leave_form_for(EDIT)
+        except PlaywrightError as error:
+            raise CrmError("The saved contact did not open. Another visitor of this public demo may have removed it.") from error
+        await self._point_and_click(EDIT)
         await self.page.wait_for_selector(FIELDS["last_name"])
         return await self.read_form()
 
     async def on_form(self) -> bool:
-        at_form = "#Contact/create" in self.page.url or "#Contact/edit/" in self.page.url
-        return at_form and await self.page.locator(FIELDS["last_name"]).count() > 0
+        return await self.page.locator(FIELDS["last_name"]).count() > 0
 
     async def read_form(self) -> dict[str, str]:
         if not await self.on_form():
@@ -123,41 +143,63 @@ class Crm:
             await self.page.press(FIELDS[name], "Tab")
         return await self.read_form()
 
-    async def save(self, allow_duplicate: bool = False) -> dict:
+    async def save(self, allow_duplicate: bool, stopped: Callable[[], bool]) -> dict:
         """Save, open the record again from the server and compare every field with the form."""
         wanted = await self.read_form()
-        # Old warnings fade out by themselves; wait so that they are not taken for new ones.
-        await self._gone(".popover")
-        button = SAVE
+        if not await self.page.locator(DUPLICATE).count():
+            # Old warnings fade out by themselves; wait so that they are not taken for new ones.
+            await self._gone(WARNING)
+            await self._press_save(SAVE, stopped)
+            await self._save_answered()
         if await self.page.locator(DUPLICATE).count():
             if not allow_duplicate:
-                raise CrmError("EspoCRM still shows the possible duplicate warning.")
-            button = DUPLICATE
-        await self._point_and_click(button)
-        for _ in range(100):
-            if "#Contact/view/" in self.page.url:
-                break
-            if button == SAVE and await self.page.locator(DUPLICATE).count():
-                if allow_duplicate:
-                    return await self.save(allow_duplicate=True)
                 rows = await self.page.locator(".modal table tr").all_inner_texts()
                 return {"saved": False, "possible_duplicates": [" ".join(r.split()) for r in rows[1:6]]}
-            problems = await self.page.locator(".popover").all_inner_texts()
-            if problems:
-                return {"saved": False, "problems": sorted(set(problems))}
-            await asyncio.sleep(0.1)
-        else:
-            raise CrmError("EspoCRM did not confirm the save. The contact may or may not exist.")
+            await self._press_save(DUPLICATE, stopped)
+            await self._gone(DUPLICATE)
+            await self._save_answered()
+        problems = await self.page.locator(WARNING).all_inner_texts()
+        if problems:
+            return {"saved": False, "problems": sorted(set(problems))}
+        if await self.on_form():
+            alert = " ".join((await self.page.locator(ALERT).inner_text()).split())
+            raise CrmError(f"EspoCRM did not confirm the save, it says: {alert}. The contact may or may not exist.")
+        return await self._check_saved(wanted)
+
+    async def _press_save(self, button: str, stopped: Callable[[], bool]) -> None:
+        await self._point_at(button)
+        if stopped():
+            raise CrmError("The person started talking, so Save was not pressed.")
+        await self.page.locator(button).first.click()
+
+    async def _save_answered(self) -> None:
+        """Wait until EspoCRM shows the saved record, a warning, a question about duplicates or an error."""
+        try:
+            await self.page.wait_for_function(
+                """([form, ...answers]) => answers.some(css => document.querySelector(css)) ||
+                    (location.hash.startsWith("#Contact/view/") && !document.querySelector(form))""",
+                arg=[FIELDS["last_name"], WARNING, DUPLICATE, ALERT, SIGN_IN],
+            )
+        except PlaywrightError as error:
+            raise CrmError("EspoCRM did not confirm the save. The contact may or may not exist.") from error
+        if await self.page.locator(SIGN_IN).count():
+            raise CrmError("EspoCRM signed out and did not save. The form has to be opened and filled in again.")
+
+    async def _check_saved(self, wanted: dict[str, str]) -> dict:
         self.record_url = self.page.url
-        await self.page.reload()
-        stored = await self.read_record()
+        result = {"saved": True, "verified": False, "stored": {}, "mismatches": {}, "url": self.record_url}
+        try:
+            await self.page.reload(wait_until="commit")
+            stored = await self.read_record()
+        except PlaywrightError:
+            return {**result, "error": "The contact is saved, but it did not open again, so the values are not checked."}
         expected = {
             "full_name": f"{wanted['first_name']} {wanted['last_name']}",
             "email": wanted["email"],
             "phone": wanted["phone"],
         }
         wrong = {k: {"wanted": v, "stored": stored[k]} for k, v in expected.items() if not same(k, v, stored[k])}
-        return {"saved": True, "verified": not wrong, "stored": stored, "mismatches": wrong, "url": self.record_url}
+        return {**result, "verified": not wrong, "stored": stored, "mismatches": wrong}
 
     async def read_record(self) -> dict[str, str]:
         """The saved contact as the record page shows it."""
@@ -180,8 +222,14 @@ class Crm:
             await cancel.first.click()
             await self._gone(".modal")
 
+    async def _leave_form_for(self, css: str) -> None:
+        """Wait for the next page. EspoCRM first asks whether to leave a form with unsaved values."""
+        await self.page.locator(f"{css}, {LEAVE_FORM}").first.wait_for()
+        if await self.page.locator(LEAVE_FORM).count():
+            await self._point_and_click(LEAVE_FORM)
+
     async def _gone(self, css: str) -> None:
-        await self.page.wait_for_function("css => !document.querySelector(css)", arg=css, timeout=8000)
+        await self.page.wait_for_function("css => !document.querySelector(css)", arg=css)
 
     async def _point_and_click(self, css: str) -> None:
         await self._point_at(css)
