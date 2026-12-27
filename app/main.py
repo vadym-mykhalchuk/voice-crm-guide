@@ -17,11 +17,12 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page, async_playwright
 from websockets.asyncio.client import ClientConnection, connect
-from websockets.exceptions import ConnectionClosed, InvalidStatus
+from websockets.exceptions import InvalidStatus, WebSocketException
 
-from app.crm import HEIGHT, WIDTH, Crm
+from app.crm import HEIGHT, WIDTH, Crm, CrmError
 from app.voice import URL, Session, settings
 
 load_dotenv()
@@ -29,9 +30,12 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(messag
 log = logging.getLogger("web")
 
 SESSION_SECONDS = 10 * 60
+QUIET_SECONDS = 2 * 60  # a forgotten tab must not use up the ten minutes
+MIC_SECONDS = 15  # the page sends sound all the time, also when nobody speaks
 AT_ONCE = int(os.environ.get("MAX_SESSIONS", "2"))
 SECONDS_PER_DAY = 120 * 60
 STATIC = Path(__file__).parent / "static"
+Send = Callable[[str | bytes], Awaitable[None]]
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=STATIC))
@@ -114,17 +118,20 @@ async def converse(socket: WebSocket) -> str:
         return "The voice service is not set up on this server."
     try:
         async with (
-            asyncio.timeout(SESSION_SECONDS),
+            asyncio.timeout(SESSION_SECONDS) as limit,
             async_playwright() as playwright,
+            await playwright.chromium.launch(args=["--disable-dev-shm-usage"]) as browser,
             connect(URL, additional_headers={"Authorization": f"Token {key}"}, max_size=None) as agent,
         ):
-            browser = await playwright.chromium.launch(args=["--disable-dev-shm-usage"])
             crm = await Crm.open(browser)
-            await show_screen(crm.page, to_browser)
             ready = asyncio.create_task(crm.login())
-            await agent.send(json.dumps(settings()))
             session = Session(crm, ready, agent.send, to_browser)
-            sides = [asyncio.create_task(hear(socket, agent)), asyncio.create_task(answer(agent, session))]
+            listening, seen = asyncio.Event(), asyncio.Event()
+            sides = [
+                asyncio.create_task(hear(socket, agent, listening, seen)),
+                asyncio.create_task(answer(agent, session, listening)),
+                asyncio.create_task(watch(crm.page, ready, to_browser, seen)),
+            ]
             try:
                 done, _ = await asyncio.wait(sides, return_when=asyncio.FIRST_COMPLETED)
                 return done.pop().result()
@@ -132,43 +139,83 @@ async def converse(socket: WebSocket) -> str:
                 for task in [*sides, ready, *session.tasks]:
                     task.cancel()
                 await asyncio.gather(*sides, ready, *session.tasks, return_exceptions=True)
-                await browser.close()
-    except TimeoutError:
-        return "The ten minute limit for one conversation is over. You can start a new one."
     except InvalidStatus as error:
         log.error("deepgram refused the connection: HTTP %s", error.response.status_code)
         return "The voice service refused the connection."
-    except (OSError, ConnectionClosed) as error:
+    except PlaywrightError as error:
+        log.error("chromium failed: %s", str(error).partition("\n")[0])
+        return "The browser could not start. Please try again."
+    except (OSError, WebSocketException) as error:
+        if limit.expired():
+            return "The ten minute limit for one conversation is over. You can start a new one."
         log.error("connection to deepgram failed: %s", type(error).__name__)
         return "The connection to the voice service was lost. Please start again."
 
 
-async def hear(socket: WebSocket, agent: ClientConnection) -> str:
-    """Microphone to Deepgram, until the person leaves."""
+async def hear(socket: WebSocket, agent: ClientConnection, listening: asyncio.Event, seen: asyncio.Event) -> str:
+    """Microphone to Deepgram, until the person leaves or the page falls silent without saying goodbye."""
     while True:
-        message = await socket.receive()
+        try:
+            async with asyncio.timeout(MIC_SECONDS):
+                message = await socket.receive()
+        except TimeoutError:
+            return "No sound arrived from your microphone for a while, so the conversation ended. Please start again."
         if message["type"] == "websocket.disconnect":
             return "The person left."
-        if message.get("bytes"):
+        if message.get("bytes") and listening.is_set():
             await agent.send(message["bytes"])
+        elif message.get("text") == "seen":
+            seen.set()
         elif message.get("text") == "stop":
             return "The conversation is over."
 
 
-async def answer(agent: ClientConnection, session: Session) -> str:
-    """Deepgram to the session, until Deepgram closes."""
-    async for message in agent:
+async def answer(agent: ClientConnection, session: Session, listening: asyncio.Event) -> str:
+    """Deepgram to the session. Its order is fixed: Welcome, our Settings, SettingsApplied, and only then sound."""
+    messages = aiter(agent)
+    while True:
+        try:
+            async with asyncio.timeout(QUIET_SECONDS):
+                message = await anext(messages, None)
+        except TimeoutError:
+            return "Nobody spoke for two minutes, so the conversation ended. You can start a new one."
+        if message is None:
+            return "The voice service ended the conversation."
         await session.on_message(message)
-    return "The voice service ended the conversation."
+        kind = json.loads(message).get("type") if isinstance(message, str) else None
+        if kind == "Welcome":
+            await agent.send(json.dumps(settings()))
+        elif kind == "SettingsApplied":
+            listening.set()
+        elif kind == "Error":
+            return "The voice service reported an error. Please start again."
 
 
-async def show_screen(page: Page, to_browser: Callable[[bytes], Awaitable[None]]) -> None:
-    """Send the page as JPEG frames. Each frame is acknowledged after it was sent, so a slow viewer gets fewer frames."""
+async def watch(page: Page, ready: asyncio.Task[None], to_browser: Send, seen: asyncio.Event) -> str:
+    """Show EspoCRM once it is signed in, and end the conversation when there is no EspoCRM to work in."""
+    try:
+        await ready
+        await show_screen(page, to_browser, seen)
+        await page.wait_for_event("crash", timeout=0)
+    except CrmError as error:
+        return f"{error} Please try again in a few minutes."
+    except PlaywrightError as error:
+        log.error("chromium stopped: %s", str(error).partition("\n")[0])
+    return "The browser stopped working. Please start again."
+
+
+async def show_screen(page: Page, to_browser: Send, seen: asyncio.Event) -> None:
+    """Send the page as JPEG frames. The next one waits until the viewer has this one, because frames queued on a slow
+    connection would delay the voice behind them."""
     cdp = await page.context.new_cdp_session(page)
     running: set[asyncio.Task] = set()
 
     async def forward(frame: dict) -> None:
+        seen.clear()
         await to_browser(b"\x01" + base64.b64decode(frame["data"]))
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(1):
+                await seen.wait()
         # The session can end while a frame is on its way.
         with contextlib.suppress(Exception):
             await cdp.send("Page.screencastFrameAck", {"sessionId": frame["sessionId"]})
