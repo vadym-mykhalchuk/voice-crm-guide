@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Voice guide for EspoCRM: technical notes</title>
+<!-- Source of technical-notes.pdf. Build: python docs/build_notes.py. Marked slots wait for a real measurement or link. -->
+<style>
+@page{size:A4;margin:15mm 17mm 14mm}
+*{box-sizing:border-box}
+body{margin:0;color:#0c1020;font:9.6pt/1.42 "Segoe UI",Inter,"Helvetica Neue",Arial,sans-serif}
+h1{font-size:22pt;line-height:1.1;letter-spacing:-.02em;margin:0 0 1.5mm}
+h2{font-size:12.5pt;line-height:1.2;letter-spacing:-.01em;margin:5mm 0 1.6mm;break-after:avoid}
+h3{font-size:9.6pt;line-height:1.35;margin:0}
+p,ol,ul{margin:0 0 1.8mm}
+p,li,td{orphans:2;widows:2}
+ol,ul{padding-left:5mm}
+li{margin-bottom:.7mm}
+code{font:8.4pt/1.3 Consolas,"Cascadia Mono",Menlo,monospace}
+a{color:#1240e0}
+.byline{color:#4b5470;margin-bottom:3mm}
+.lead{font-size:11pt;line-height:1.42;margin-bottom:0}
+svg{display:block;width:100%;height:auto;margin:1mm 0 2.5mm}
+svg text{font-family:"Segoe UI",Inter,"Helvetica Neue",Arial,sans-serif;font-size:12.5px;fill:#0c1020}
+svg .name{font-size:14px;font-weight:600}
+svg .soft{fill:#4b5470}
+svg .file{font:12px Consolas,"Cascadia Mono",Menlo,monospace}
+.decision{display:grid;grid-template-columns:46mm 1fr;gap:6mm;padding:1.7mm 0;border-top:.25mm solid #cfd6e8;break-inside:avoid}
+.decision p{margin:0}
+.decision code{display:block;color:#4b5470;margin-top:.5mm}
+.decision p code{display:inline;color:inherit}
+table{width:100%;border-collapse:collapse;break-inside:avoid;margin-bottom:2mm}
+th,td{text-align:left;vertical-align:top;padding:1mm 4mm 1mm 0;border-top:.25mm solid #cfd6e8}
+thead th{border-top:0;color:#4b5470;font-weight:600}
+td:nth-child(2){font-weight:600}
+.keep{white-space:nowrap}
+</style>
+</head>
+<body>
+<h1>Voice guide for EspoCRM</h1>
+<p class="byline">Technical notes by Vadym Mykhalchuk, December 2026<br>
+Demo: <a class="todo" href="TODO-LINK-DEMO">TODO-LINK-DEMO</a><br>
+Code: <a class="todo" href="TODO-LINK-REPO">TODO-LINK-REPO</a></p>
+<p class="lead">You talk, and an agent creates a contact in the public EspoCRM demo while you watch. It works in a real browser and explains
+each step. You can interrupt it at any time. It reports “saved” only after the server has loaded the record again and compared it with the form.</p>
+
+<h2>Try it in one minute</h2>
+<ol>
+<li>Open the demo, press <b>Start talking</b> and allow the microphone. Use made-up details, the CRM is public.</li>
+<li>Say: “Let’s add a contact. Her name is Joan Miller.” Then give an email address.</li>
+<li>When the agent asks whether to save, interrupt it: “Wait, it is Jane, not Joan.” Watch the form change.</li>
+<li>Say yes. Then ask: “What did you do so far?” The page has a link, so you can open the record yourself.</li>
+</ol>
+
+<h2>How it works</h2>
+<svg viewBox="0 0 760 262" role="img" aria-label="Your browser is connected to the server. The server is connected to the Deepgram Voice Agent and to a Chromium browser that shows the EspoCRM demo.">
+<defs><marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 .5 8 4 0 7.5z" fill="#1240e0"/></marker></defs>
+<g fill="#eef2ff"><rect x="0" y="76" width="146" height="110" rx="6"/><rect x="272" y="1" width="192" height="260" rx="6"/><rect x="592" y="14" width="168" height="78" rx="6"/><rect x="592" y="146" width="168" height="104" rx="6"/></g>
+<g fill="#fff"><rect x="282" y="34" width="172" height="66" rx="4"/><rect x="282" y="108" width="172" height="66" rx="4"/><rect x="282" y="182" width="172" height="66" rx="4"/><rect x="602" y="196" width="148" height="44" rx="4"/></g>
+<g stroke="#1240e0" stroke-width="1.6" marker-end="url(#tip)">
+<path d="M148 116H270"/><path d="M270 148H148"/>
+<path d="M466 42H590"/><path d="M590 72H466"/>
+<path d="M466 188H590"/><path d="M590 220H466"/></g>
+<text class="name" x="12" y="100">Your browser</text><text x="12" y="124">microphone, speaker</text><text x="12" y="144">live view</text><text x="12" y="164">action list</text>
+<text class="name" x="282" y="23">Server (FastAPI)</text>
+<text class="file" x="292" y="54">app/voice.py</text><text x="292" y="72">agent’s tools, Save rule,</text><text x="292" y="89">interruptions</text>
+<text class="file" x="292" y="128">app/main.py</text><text x="292" y="146">page, live view, limits,</text><text x="292" y="163">Deepgram key</text>
+<text class="file" x="292" y="202">app/crm.py</text><text x="292" y="220">fills the form,</text><text x="292" y="237">checks the saved record</text>
+<text class="name" x="604" y="38">Deepgram Voice Agent</text><text x="604" y="60">hears, decides, speaks,</text><text x="604" y="78">notices interruptions</text>
+<text class="name" x="604" y="168">Chromium</text><text x="604" y="186">run by Playwright</text><text x="612" y="214">EspoCRM demo</text><text class="soft" x="612" y="231">public, shared</text>
+<g class="soft" text-anchor="middle"><text x="209" y="108">your voice</text><text x="209" y="166">agent’s voice, text,</text><text x="209" y="182">screen, actions</text>
+<text x="528" y="18">your voice,</text><text x="528" y="34">tool results</text><text x="528" y="90">agent’s voice,</text><text x="528" y="106">text, tool calls</text>
+<text x="528" y="180">clicks, typing</text><text x="528" y="238">page values,</text><text x="528" y="254">JPEG frames</text></g>
+</svg>
+<p>Each conversation has one WebSocket to your browser, one to Deepgram, and its own Chromium. The language model can act only through six tools:
+open the form, set fields, read the form, save, edit the saved contact, and read the action log. Tools run one at a time in a separate
+task, so the agent can keep talking while the browser works. A tool that touches the form returns what the page shows after the step,
+not what the model asked for. The screen travels as JPEG frames, and a slow connection gets fewer of them.</p>
+
+<h2>Decisions and reasons</h2>
+<div class="decision"><div><h3>A real browser on the server</h3><code>app/crm.py</code></div>
+<p>The task is about using the interface, so the agent uses the interface. The EspoCRM API would be faster and simpler, but you would see
+only a result and not the way to it. I could not embed the CRM in my page: EspoCRM forbids framing (<code class="keep">X-Frame-Options: DENY</code>),
+and a page cannot click inside a frame from another site.</p></div>
+<div class="decision"><div><h3>One voice service, not three</h3><code>app/voice.py, settings()</code></div>
+<p>Separate services for recognition, language model and speech give more control. But then I have to build turn-taking and interruptions
+between them, and that is the hard part. Deepgram’s Voice Agent does this in one connection. The price is that I depend on one vendor.
+The language model is still a setting (<code>THINK_MODEL</code>).</p></div>
+<div class="decision"><div><h3>Stable selectors</h3><code>app/crm.py, FIELDS</code></div>
+<p>The demo account is shared, and visitors change its language, theme and even text direction. Labels, colours and positions move, but
+attributes such as <code class="keep">data-name="firstName"</code> stay. I find the fields and buttons by these attributes. The server’s browser
+also ignores the account’s theme, without changing it for others.</p></div>
+<div class="decision"><div><h3>The server decides when Save is allowed</h3><code>app/voice.py, Session._save()</code></div>
+<p>A model can believe that it heard a “yes”, so a rule in the prompt is not enough. The server allows Save only if the form has not changed
+since the agent said the last name aloud, and you have spoken after that. A correction starts this over. One answer allows one attempt,
+and a duplicate warning needs a new answer.</p></div>
+<div class="decision"><div><h3>“Saved” means checked</h3><code>app/crm.py, Crm.save()</code></div>
+<p>A form that closes is not proof. After Save, the server loads the record again and compares the name, email and phone with the form. It
+ignores format, because EspoCRM rewrites phone numbers. Any difference goes back to the agent.</p></div>
+<div class="decision"><div><h3>Clear rules for interruptions</h3><code>app/voice.py, on_message()<br>app/static/app.js, hush()</code></div>
+<p>When you start to talk, the sound stops and typing stops before the next field. The agent is told which fields are missing. Save is
+different: it waits until you have finished your sentence, and once it is pressed, it is finished and reported. If I stopped it halfway,
+nobody would know whether the contact exists.</p></div>
+<div class="decision"><div><h3>Its report comes from a log</h3><code>app/voice.py, get_action_log</code></div>
+<p>When you ask what it did, the agent reads the server’s list of actions and results. The list includes failed and interrupted steps.</p></div>
+<div class="decision"><div><h3>A public link, a private key</h3><code>app/main.py</code></div>
+<p>The Deepgram key stays on the server. Another website cannot start a conversation from its own pages, because the server checks the
+<code>Origin</code> header. The Chromium on the server can load only the EspoCRM demo.</p></div>
+
+<h2>What I measured</h2>
+<table>
+<colgroup><col style="width:60mm"><col style="width:46mm"><col></colgroup>
+<thead><tr><th>What</th><th>Result</th><th>How</th></tr></thead>
+<tbody>
+<tr><td>Contact created, saved and verified</td><td><span class="todo">TODO-MEASURE</span> of 10</td><td>Real conversations, hosted demo</td></tr>
+<tr><td>Name corrected before Save</td><td><span class="todo">TODO-MEASURE</span> of 10</td><td>Same</td></tr>
+<tr><td>Question halfway, then saved</td><td><span class="todo">TODO-MEASURE</span> of 10</td><td>Same</td></tr>
+<tr><td>Response latency</td><td><span class="todo">TODO-MEASURE</span></td><td>End of my sentence to first sound, median</td></tr>
+<tr><td>Interruption delay</td><td><span class="todo">TODO-MEASURE</span></td><td>My first sound to silence, median</td></tr>
+<tr><td>Language model</td><td><span class="todo">TODO-MEASURE</span></td><td>Chosen by the results above</td></tr>
+<tr><td>Whole scenario, without speech</td><td>about 20 s</td><td>Scripted voice service, real EspoCRM</td></tr>
+<tr><td>Memory for one live browser session</td><td>380 MB (for two: 630 MB)</td><td>Approximate, on Windows</td></tr>
+</tbody>
+</table>
+<p>The Save and interruption rules have tests that need no browser and no network (<code class="keep">tests/test_voice.py</code>). The form has tests against the
+real EspoCRM demo (<code class="keep">tests/test_crm_live.py</code>).</p>
+
+<h2>Known limits</h2>
+<ul>
+<li>The server checks the order of events, not the meaning of your answer. If you say “no” and the model still calls Save, the server allows it.</li>
+<li>There is one task: create a contact with four fields, and correct it in the same conversation. English only.</li>
+<li>Memory decides how many people can talk at once. Now it is two, for ten minutes each and two hours a day in total
+(<code>app/main.py</code>). The daily count is kept in memory, so a restart clears it.</li>
+</ul>
+
+<h2>What I would do next</h2>
+<ul>
+<li>Check the words of the answer on the server too, so that a “no” can never lead to Save.</li>
+<li>Turn recorded conversations into a test set and run it after every change of prompt or model.</li>
+<li>Share one Chromium between conversations, with a separate context for each, and measure the memory again.</li>
+<li>Add a second task, for example planning a meeting with the new contact.</li>
+</ul>
+</body>
+</html>
