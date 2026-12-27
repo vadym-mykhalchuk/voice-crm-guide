@@ -120,7 +120,7 @@ the agent, interrupted it, and then read the saved contact from EspoCRM.</p>
 <tr><td>Response latency</td><td>2.2 s (worst of 181: 3.3 s)</td><td>Sentence end to first sound, median</td></tr>
 <tr><td>Interruption delay</td><td>0.45 s (10 interruptions)</td><td>Caller’s first sound to silence, median</td></tr>
 <tr><td>Language model</td><td>Gemini 3.5 Flash</td><td>Eight compared, this one never failed</td></tr>
-<tr><td>Memory for two conversations</td><td>up to 780 MB of 1 GB</td><td>Railway’s own graph</td></tr>
+<tr><td>Memory for two conversations</td><td>up to 820 MB of 1 GB</td><td>Railway’s graph, includes file cache</td></tr>
 </tbody>
 </table>
 <p>The Save and interruption rules have tests without a browser or network (<code class="keep">tests/test_voice.py</code>). The form and the whole
