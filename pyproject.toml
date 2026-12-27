@@ -1,0 +1,7 @@
+[tool.pytest.ini_options]
+pythonpath = ["."]
+markers = ["live: talks to the real EspoCRM demo or to Deepgram"]
+addopts = "-m 'not live'"
+
+[tool.ruff]
+line-length = 130
