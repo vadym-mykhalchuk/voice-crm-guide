@@ -399,11 +399,12 @@ async def one_run(playwright: Playwright, person: Person, scenario: str, voice: 
     try:
         async with crm_api(playwright) as api:
             before = await ids_with(api, person.email)
-            call = Call(person, scenario, time.perf_counter())
-            try:
-                await converse(call, voice)
-            finally:  # also after Ctrl+C
-                seconds = time.perf_counter() - call.started
+        call = Call(person, scenario, time.perf_counter())
+        try:
+            await converse(call, voice)
+        finally:  # also after Ctrl+C
+            seconds = time.perf_counter() - call.started
+            async with crm_api(playwright) as api:  # a new sign-in, the demo can end the old one during a conversation
                 records, problems = await check_and_delete(api, call.record_ids, before, person.email)
     except (CrmError, PlaywrightError, RuntimeError, OSError, WebSocketException, TimeoutError) as error:
         problems.append(f"{type(error).__name__}: {error}")
