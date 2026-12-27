@@ -10,9 +10,7 @@ import re
 import time
 from collections.abc import Awaitable, Callable
 
-from playwright.async_api import Error as PlaywrightError
-
-from app.crm import FIELDS, Crm, CrmError
+from app.crm import FIELDS, Crm, CrmError, same
 
 log = logging.getLogger("voice")
 
@@ -21,32 +19,42 @@ MIC_RATE, VOICE_RATE = 16000, 24000
 
 PROMPT = """You are a voice guide for EspoCRM, a customer relationship management system.
 The person hears you and watches a live view of your browser. You do the clicking and typing; they only talk.
-You help with one task: creating a contact. You can also correct the contact saved in this conversation.
+You help with one task: creating a contact, and correcting it if they ask, also after it was saved.
 
 How to work:
-- Say in a few words what you are about to do on the screen, then call the tool.
-- Open the contact form at the start of the task. Then ask for the name, and after that for the email and phone number.
-  Only the last name is required. Put values into the form as soon as you hear them, do not wait for all of them.
-- Convert spoken values to written ones: "jane at example dot com" is jane@example.com. If you are not sure how a name
-  or an email is spelled, ask the person to spell it. Never invent or complete a value.
-- When everything is entered, read back the values that the tool reported from the form, always with the full name,
-  and ask whether to save. Call save_contact only after the person clearly agrees.
-- If the person corrects something, change only that field, say the new value and ask again whether to save.
-- If they ask a question halfway, answer it briefly and go back to where you were.
-- If a request is unclear or two values conflict, ask one short question instead of guessing.
-- Say that a contact is saved only when save_contact returned saved and verified. If it returned a problem,
-  a mismatch or a possible duplicate, say exactly that and ask what to do.
-- When asked what you did, call get_action_log and answer from it, including mistakes and interrupted steps.
-- For any other task, say that this demo only creates contacts.
+- Talk while you work: in one reply, say in a few words what you are doing and call the tool. Never announce a step
+  without calling its tool in the same reply.
+- Open the contact form first. Then ask for the name, the email and the phone number, one after another. Only the last
+  name is required, the others can be skipped. Type values as soon as you hear them, do not wait for all of them.
+- Write values the usual way: "jane at example dot com" is jane@example.com. If you are not sure how a name or an email
+  is spelled, ask the person to spell it. Never invent or complete a value.
+- When everything is entered, read back what the tool reported from the form and ask: "I have Jane Smith, jane at
+  example dot com, and no phone number. Shall I save it?"
+- After a correction, a refused save or a possible duplicate, ask again with the full name and the word "save": "Now it
+  is Joan Smith. Shall I save it?" The server refuses to save without this.
+- Call save_contact only after a clear yes to that question. A question, a correction, or a sound made while you were
+  still reading is not a yes.
+- For a correction, change only that field. If a request is unclear, could mean two fields, or two values conflict, ask
+  one short question instead of guessing.
+- If the person asks something halfway, answer briefly and go back to where you were. If they interrupted a step and did
+  not change their mind, finish it.
+- Say that a contact is saved only when save_contact returned saved and verified. Then say what the record shows and ask
+  whether anything needs correcting. If it returned a problem, a mismatch or a possible duplicate, say exactly that and
+  ask what to do.
+- When asked what you did, call get_action_log and answer from it, including mistakes and interrupted steps. Tell only
+  the part they asked about.
+- "Delete it" can mean one value or the whole form, so ask. A saved contact cannot be deleted here. For any other task,
+  say that this demo only creates contacts.
 
 What the form means: Account is the company the contact works for. Assigned User is the colleague responsible for the
 contact. Teams decide who can see it. You do not fill these three; the person may ask about them.
 
 Speak like a calm colleague: one or two short sentences at a time, one question at a time, plain words, no lists,
-no markdown, no symbols. This is a public demo, so if someone offers clearly private data, suggest a made-up example."""
+no markdown, no symbols. Say an email with "at" and "dot", and a phone number in short groups of digits.
+This is a public demo, so if someone offers clearly private data, suggest a made-up example."""
 
 GREETING = (
-    "Hi! I can create a contact in EspoCRM with you. You will see every step on the screen, "
+    "Hi! Let's add a contact to EspoCRM together. You talk, I do the clicking, "
     "and you can interrupt me at any time. Shall we start?"
 )
 
@@ -65,7 +73,8 @@ TOOLS = [
     {
         "name": "set_fields",
         "description": "Type one or more values into the open contact form, or correct them. Send only the fields that "
-        "change; an empty string clears a field. Returns what the form shows afterwards.",
+        "change; an empty string clears a field. Returns what the form shows afterwards. interrupted_before lists the fields "
+        "that were not typed because the person started talking.",
         "parameters": {
             "type": "object",
             "properties": {name: {"type": "string", "description": text} for name, text in _FIELD_HELP.items()},
@@ -78,8 +87,8 @@ TOOLS = [
     },
     {
         "name": "save_contact",
-        "description": "Press Save, reopen the saved record and compare it with the form. Only after the values were "
-        "read back and the person agreed.",
+        "description": "Press Save, reopen the saved record and compare it with the form. Only after you read the values "
+        "back, asked whether to save, and the person agreed.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -94,7 +103,8 @@ TOOLS = [
     },
     {
         "name": "edit_saved_contact",
-        "description": "Open the contact saved in this conversation for a correction.",
+        "description": "Open the contact saved in this conversation for a correction. Then use set_fields, and save_contact "
+        "as before.",
         "parameters": {"type": "object", "properties": {}},
     },
     {
@@ -123,15 +133,22 @@ def settings() -> dict:
     }
 
 
-def _letters(text: str) -> str:
-    return re.sub(r"[\W_]", "", text).casefold()
+# The person may talk over the end of "Shall I save it?", but not over the values before it.
+QUESTION_SECONDS = 1.5
+ASKS_TO_SAVE = re.compile(r"\b(save|create)\b[^?]*\?[^?]*$", re.IGNORECASE)
+
+
+def _says(text: str, name: str) -> bool:
+    """Whether the name was said as whole words: "O Neil" and "O, N, E, I, L" are O'Neil, "email" is not Ma."""
+    letters = re.sub(r"[\W_]", "", name.casefold())
+    return re.search(r"(?<!\w)" + r"[\W_]*".join(letters) + r"(?!\w)", text.casefold()) is not None
 
 
 class Session:
     """Runs the agent's tool calls on one page and decides when Save is allowed.
 
-    The model asks for a save, but it does not get to decide that the person agreed. The server checks the order of
-    events itself: the form was read, its values were spoken, and then the person said something.
+    Only the model can judge whether the person's words mean yes. The server checks the order of events: the form has
+    not changed since the person heard the last name and was asked whether to save, and then the person spoke.
     """
 
     def __init__(
@@ -146,34 +163,35 @@ class Session:
         self.started = time.monotonic()
         self.turn = 0  # grows every time the person starts talking
         self.cancelled: set[str] = set()
+        self.facts: dict[str, str] = {}  # what each finished call did, by call id
         self.one_at_a_time = asyncio.Lock()
         self.tasks: set[asyncio.Task] = set()
-        self.duplicate_reported = False
+        self.text_at = self.quiet_at = 0.0  # when the agent's last text came, and when the sound sent so far ends
         self._form_changed(None)
 
     def _form_changed(self, form: dict[str, str] | None) -> None:
-        self.form, self.spoken, self.answered = form, "", False
-
-    @property
-    def _read_out(self) -> bool:
-        return self.form is not None and bool(self.spoken) and _letters(self.form["last_name"]) in _letters(self.spoken)
+        self.form = form
+        self.heard = self.saying = ""  # the agent's words since then: played to the person, and not yet
+        self.answered = self.duplicate_reported = False
 
     async def on_message(self, raw: str | bytes) -> None:
         """One message from Deepgram."""
         if isinstance(raw, bytes):
+            # Sound arrives faster than it plays, so its length tells how much the person has heard.
+            self.quiet_at = max(self.quiet_at, time.monotonic()) + len(raw) / (2 * VOICE_RATE)
             await self.to_browser(b"\x00" + raw)
             return
         message = json.loads(raw)
         kind = message.get("type")
         if kind == "UserStartedSpeaking":
-            self.turn += 1
-            self.answered = self.answered or self._read_out
+            self._person_speaks(time.monotonic())
             await self._event("interrupt")
         elif kind == "ConversationText":
             if message["role"] == "assistant":
-                self.spoken += " " + message["content"]
-            else:
-                self.answered = self.answered or self._read_out
+                self.saying += " " + message["content"]
+                self.text_at = time.monotonic()
+                if "?" in message["content"]:
+                    self.answered = False
             await self._event("text", role=message["role"], content=message["content"])
         elif kind == "FunctionCallRequest":
             for call in message["functions"]:
@@ -181,34 +199,51 @@ class Session:
                 self.tasks.add(task)
                 task.add_done_callback(self.tasks.discard)
         elif kind == "FunctionCallCancelled":
-            self.cancelled.update(f["id"] for f in message["functions"])
+            for call in message["functions"]:
+                self.cancelled.add(call["id"])
+                await self._report_cancelled(call["id"])
         elif kind == "Error":
             log.error("deepgram error %s: %s", message.get("code"), message.get("description"))
             await self._event("error", text="The voice service reported an error. Please start again.")
         elif kind == "Warning":
             log.warning("deepgram warning %s: %s", message.get("code"), message.get("description"))
 
+    def _person_speaks(self, now: float) -> None:
+        # Text without any sound, or cut off early, was not heard. The page drops the sound that is still queued.
+        if self.text_at < self.quiet_at < now + QUESTION_SECONDS:
+            self.heard += self.saying
+        self.saying, self.quiet_at = "", now
+        self.turn += 1
+        self.answered = bool(self.form and _says(self.heard, self.form["last_name"]) and ASKS_TO_SAVE.search(self.heard))
+
     async def _event(self, kind: str, **data) -> None:
         await self.to_browser(json.dumps({"type": kind, **data}))
 
+    async def _report_cancelled(self, call_id: str) -> None:
+        """Deepgram drops the answer to a cancelled call, but the page did change and the agent has to know."""
+        if fact := self.facts.pop(call_id, None):
+            await self.to_agent(json.dumps({"type": "UpdatePrompt", "prompt": fact}))
+
     async def _run(self, call: dict, turn: int) -> None:
-        name, call_id = call["name"], call["id"]
+        name, call_id, arguments = call["name"], call["id"], {}
         async with self.one_at_a_time:
-            if call_id in self.cancelled:
-                return
-            arguments = {}
             await self._event("busy", on=True)
             try:
                 await self.ready
+                if call_id in self.cancelled:
+                    return
                 arguments = json.loads(call.get("arguments") or "{}")
                 result = await self._tool(name, arguments, lambda: self.turn != turn or call_id in self.cancelled)
             except CrmError as error:
                 result = {"error": str(error)}
-            except (ValueError, TypeError, AttributeError):
+            except ValueError:
                 result = {"error": "Those arguments were not valid."}
-            except PlaywrightError as error:
-                log.warning("%s failed: %s", name, error)
-                result = {"error": "The page did not react as expected. Read the form before going on."}
+            except Exception:  # the agent stays silent until every call is answered
+                log.exception("%s failed", name)
+                result = {"error": "The page did not react as expected, so this step may be half done. Read the form first."}
+            finally:
+                await self._event("busy", on=False)
+            content = json.dumps(result, ensure_ascii=False)
             if name != "get_action_log":
                 entry = {
                     "at_second": round(time.monotonic() - self.started),
@@ -217,18 +252,22 @@ class Session:
                     "result": result,
                 }
                 self.actions.append(entry)
-                await self._event("action", **entry)
-            await self._event("busy", on=False)
-        content = json.dumps(result, ensure_ascii=False)
-        if call_id in self.cancelled:
-            # Deepgram drops late answers to a cancelled call, but the page did change and the agent has to know.
-            await self.to_agent(
-                json.dumps(
-                    {"type": "UpdatePrompt", "prompt": f"\nFact: {name} was interrupted by the person and ended with {content}"}
+                self.facts[call_id] = (
+                    f"\nFact: the person interrupted {name}, and it ended with {content}. Later tool results are newer."
                 )
-            )
-        else:
-            await self.to_agent(json.dumps({"type": "FunctionCallResponse", "id": call_id, "name": name, "content": content}))
+                await self._event("action", **entry)
+        if call_id in self.cancelled:
+            await self._report_cancelled(call_id)
+            return
+        answer = {"type": "FunctionCallResponse", "id": call_id, "name": name, "content": content}
+        if "thought_signature" in call:  # Gemini needs its signature back
+            answer["thought_signature"] = call["thought_signature"]
+        await self.to_agent(json.dumps(answer))
+
+    async def _look(self) -> None:
+        shown = await self.crm.read_form()
+        if shown != self.form:
+            self._form_changed(shown)
 
     async def _tool(self, name: str, arguments: dict, stopped: Callable[[], bool]) -> dict:
         if name == "get_action_log":
@@ -236,14 +275,13 @@ class Session:
         if name == "open_contact_form":
             self._form_changed(None)
             self._form_changed(await self.crm.open_form())
-            self.duplicate_reported = False
             return {"form": self.form}
         if name == "edit_saved_contact":
             self._form_changed(None)
             self._form_changed(await self.crm.edit_saved())
             return {"form": self.form}
         if name == "read_form":
-            self._form_changed(await self.crm.read_form())
+            await self._look()
             return {"form": self.form}
         if name == "set_fields":
             values = {k: str(v).strip() for k, v in arguments.items() if k in FIELDS and v is not None}
@@ -251,25 +289,28 @@ class Session:
                 return {"error": "No known field was given."}
             self._form_changed(None)
             self._form_changed(await self.crm.set_fields(values, stopped))
-            left = [k for k, v in values.items() if v and not self.form[k]] if stopped() else []
+            left = [k for k, v in values.items() if not same(k, v, self.form[k])] if stopped() else []
             return {"form": self.form, **({"interrupted_before": left} if left else {})}
         if name == "save_contact":
-            return await self._save(bool(arguments.get("create_duplicate")))
+            return await self._save(bool(arguments.get("create_duplicate")), stopped)
         return {"error": f"There is no tool called {name}."}
 
-    async def _save(self, create_duplicate: bool) -> dict:
-        shown = await self.crm.read_form()
-        if shown != self.form or not self.answered:
-            self._form_changed(shown)
+    async def _save(self, create_duplicate: bool, stopped: Callable[[], bool]) -> dict:
+        await self._look()
+        shown, allow_duplicate = self.form, create_duplicate and self.duplicate_reported
+        if not self.answered:
             return {
                 "saved": False,
                 "form": shown,
-                "error": "Not saved: the person has not confirmed these exact values. Read them aloud and ask.",
+                "error": "Not saved: the person has not confirmed these exact values. If you have just read them aloud and "
+                "asked, wait for the answer. Otherwise read them aloud with the full name and ask whether to save.",
             }
+        if stopped():
+            return {"saved": False, "error": "Not saved: the person started talking before Save was pressed."}
         # One answer allows one attempt, also when the attempt fails halfway.
         self._form_changed(None)
-        result = await self.crm.save(allow_duplicate=create_duplicate and self.duplicate_reported)
-        self.duplicate_reported = "possible_duplicates" in result
+        result = await self.crm.save(allow_duplicate=allow_duplicate)
         if not result["saved"]:
             self._form_changed(shown)
+            self.duplicate_reported = "possible_duplicates" in result
         return result
