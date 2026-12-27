@@ -17,6 +17,7 @@ BASE = "https://demo.us.espocrm.com/"
 WIDE, PHONE = (1280, 720), (390, 560)  # on a phone EspoCRM's own narrow layout stays readable
 # The person hears silence while a step waits, so Playwright's usual 30 seconds are far too long.
 STEP_MS = 10_000
+OPEN_MS = 25_000  # the first page loads the whole EspoCRM, 8 to 13 seconds from Ukraine
 
 # The demo account is shared: visitors change its language, theme and even its text direction.
 # Attributes stay the same, visible labels and positions do not.
@@ -99,7 +100,7 @@ class Crm:
             try:
                 # The demo signs in by itself with this address.
                 await self.page.goto(f"{BASE}?login=1&l=en_US", wait_until="commit")
-                await self.page.wait_for_selector(NAVBAR, state="attached")
+                await self.page.wait_for_selector(NAVBAR, state="attached", timeout=OPEN_MS)
                 self.signed_out = False
                 return
             except PlaywrightError as error:
