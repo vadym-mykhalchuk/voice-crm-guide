@@ -38,8 +38,8 @@ td:nth-child(2){font-weight:600}
 <body>
 <h1>Voice guide for EspoCRM</h1>
 <p class="byline">Technical notes by Vadym Mykhalchuk, December 2026<br>
-Demo: <a class="todo" href="TODO-LINK-DEMO">TODO-LINK-DEMO</a><br>
-Code: <a class="todo" href="TODO-LINK-REPO">TODO-LINK-REPO</a></p>
+Demo: <a href="https://voice-crm-guide-production.up.railway.app">voice-crm-guide-production.up.railway.app</a><br>
+Code: <a href="https://github.com/vadym-mykhalchuk/voice-crm-guide">github.com/vadym-mykhalchuk/voice-crm-guide</a></p>
 <p class="lead">You talk, and an agent creates a contact in the public EspoCRM demo while you watch. It works in a real browser and explains
 each step. You can interrupt it at any time. It reports “saved” only after the server has loaded the record again and compared it with the form.</p>
 
@@ -108,38 +108,36 @@ nobody would know whether the contact exists.</p></div>
 <code>Origin</code> header. The Chromium on the server can reach only the EspoCRM demo.</p></div>
 
 <h2>What I measured</h2>
+<p>A script (<code class="keep">tests/rehearse.py</code>) called the hosted demo from Ukraine 30 times, mostly two calls at once. It answered
+the agent, interrupted it, and then read the saved contact from EspoCRM.</p>
 <table>
 <colgroup><col style="width:60mm"><col style="width:46mm"><col></colgroup>
 <thead><tr><th>What</th><th>Result</th><th>How</th></tr></thead>
 <tbody>
-<tr><td>Contact created, saved and verified</td><td><span class="todo">TODO-MEASURE</span> of 10</td><td>Real conversations, hosted demo</td></tr>
-<tr><td>Name corrected before Save</td><td><span class="todo">TODO-MEASURE</span> of 10</td><td>Same</td></tr>
-<tr><td>Question halfway, then saved</td><td><span class="todo">TODO-MEASURE</span> of 10</td><td>Same</td></tr>
-<tr><td>Response latency</td><td><span class="todo">TODO-MEASURE</span></td><td>End of my sentence to first sound, median</td></tr>
-<tr><td>Interruption delay</td><td><span class="todo">TODO-MEASURE</span></td><td>My first sound to silence, median</td></tr>
-<tr><td>Language model</td><td><span class="todo">TODO-MEASURE</span></td><td>Chosen by the results above</td></tr>
-<tr><td>Whole scenario, without speech</td><td>about 20 s</td><td>Scripted voice service, real EspoCRM</td></tr>
-<tr><td>Memory for one live browser session</td><td>380 MB (for two: 630 MB)</td><td>Approximate, on Windows</td></tr>
+<tr><td>Contact created, saved and verified</td><td>10 of 10</td><td>Hosted demo, computer voice</td></tr>
+<tr><td>Name corrected before Save</td><td>10 of 10</td><td>Same</td></tr>
+<tr><td>Question halfway, then saved</td><td>10 of 10</td><td>Same</td></tr>
+<tr><td>Response latency</td><td>2.2 s (worst of 181: 3.3 s)</td><td>Sentence end to first sound, median</td></tr>
+<tr><td>Interruption delay</td><td>0.45 s (10 interruptions)</td><td>Caller’s first sound to silence, median</td></tr>
+<tr><td>Language model</td><td>Gemini 3.5 Flash</td><td>Eight compared, this one never failed</td></tr>
+<tr><td>Memory for two conversations</td><td>up to 780 MB of 1 GB</td><td>Railway’s own graph</td></tr>
 </tbody>
 </table>
-<p>The Save and interruption rules have tests that need no browser and no network (<code class="keep">tests/test_voice.py</code>). The form has tests against the
-real EspoCRM demo (<code class="keep">tests/test_crm_live.py</code>), and the whole product
-runs against it with a scripted voice service (<code class="keep">tests/test_whole_stack.py</code>).</p>
+<p>The Save and interruption rules have tests without a browser or network (<code class="keep">tests/test_voice.py</code>). The form and the whole
+product have tests against the real EspoCRM (<code class="keep">test_crm_live.py</code>, <code class="keep">test_whole_stack.py</code>).</p>
 
 <h2>Known limits</h2>
 <ul>
 <li>The server checks the order of events, not the meaning of your answer. If you say “no” and the model still calls Save, the server allows it.</li>
-<li>There is one task: create a contact with four fields, and correct it in the same conversation. English only.</li>
-<li>Memory decides how many people can talk at once. Now it is two, for ten minutes each and two hours a day in total
-(<code>app/main.py</code>). The daily count is kept in memory, so a restart clears it.</li>
+<li>There is one task: create a contact with four fields and correct it. English only.</li>
+<li>Tested with a clear computer voice, and with my own voice in Chrome. Not tested: Safari, Firefox, noise, other accents.</li>
+<li>Two people can talk at once (memory), ten minutes each, two hours a day in total. A restart clears the daily count.</li>
 </ul>
 
 <h2>What I would do next</h2>
 <ul>
 <li>Check the words of the answer on the server too, so that a “no” can never lead to Save.</li>
-<li>Turn recorded conversations into a test set and run it after every change of prompt or model.</li>
 <li>Share one Chromium between conversations, with a separate context for each, and measure the memory again.</li>
-<li>Add a second task, for example planning a meeting with the new contact.</li>
 </ul>
 </body>
 </html>

@@ -3,6 +3,8 @@
 Talk to it, and it creates a contact in the public [EspoCRM demo](https://demo.us.espocrm.com/) while you watch. It works in a real
 browser, says what it is doing, and can be interrupted at any point.
 
+[Live demo](https://voice-crm-guide-production.up.railway.app): press Start talking and use made-up details, the CRM is public
+
 [Technical notes](docs/technical-notes.pdf): how it works, the decisions, what was measured
 
 | File | Role |
@@ -11,7 +13,7 @@ browser, says what it is doing, and can be interrupted at any point.
 | `app/crm.py` | Drives the contact form and checks the saved record |
 | `app/main.py` | The page, the WebSocket, the live screen, limits |
 | `app/index.html`, `app/static/` | The page: microphone, playback, live view, transcript, action list |
-| `tests/rehearse.py` | Talks to the running guide with a recorded voice and counts what was really saved (Windows, uses the key) |
+| `tests/rehearse.py` | Talks to the running guide with a recorded voice and counts what was really saved (Windows, uses paid minutes) |
 
 ## Run it
 
